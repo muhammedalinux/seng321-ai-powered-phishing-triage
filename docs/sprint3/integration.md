@@ -43,7 +43,9 @@ npm test
 npm run build
 ```
 
-This checkout's execution attempt was blocked before tests could run: Python `pytest` was not installed and package-index network access failed; `npm ci` could not complete because package registry access is unavailable. Docker Compose is installed, but the Docker daemon socket was absent, so PostgreSQL startup, migrations, browser-to-API workflow, and persistence across restarts remain unverified here. These are unresolved runtime verification blockers; no test or coverage result is claimed. GitHub Actions status must be read from the resulting pull request after push.
+The local test attempt was blocked because Python `pytest` and frontend packages were absent and package registry access failed. GitHub Actions run [49363571267](https://github.com/muhammedalinux/seng321-ai-powered-phishing-triage/actions/runs/49363571267) completed successfully on the pushed source: 85 backend tests passed at 87.01% application coverage; frontend production build passed and 3 frontend tests passed; OpenAPI validation and secret hygiene passed.
+
+Docker Compose is installed, but the local Docker daemon socket was absent, so PostgreSQL startup, migrations, browser-to-API workflow, and persistence across service restarts remain unverified here. No end-to-end runtime pass is claimed.
 
 ## Known limitations
 
