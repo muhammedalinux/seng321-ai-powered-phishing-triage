@@ -413,16 +413,40 @@ def update_case(
 
     history = []
     if "investigation_status" in changes and payload.investigation_status != case.investigation_status:
-        history.append(CaseHistory(actor_id=user.id, action_type="StatusChanged", old_value=case.investigation_status.value, new_value=payload.investigation_status.value))
+        history.append(
+            CaseHistory(
+                case_id=case.id,
+                actor_id=user.id,
+                action_type="StatusChanged",
+                old_value=case.investigation_status.value,
+                new_value=payload.investigation_status.value,
+            )
+        )
         case.investigation_status = payload.investigation_status
     if "final_classification" in changes and payload.final_classification != case.final_classification:
-        history.append(CaseHistory(actor_id=user.id, action_type="ClassificationSet", old_value=case.final_classification.value if case.final_classification else None, new_value=payload.final_classification.value if payload.final_classification else None))
+        history.append(
+            CaseHistory(
+                case_id=case.id,
+                actor_id=user.id,
+                action_type="ClassificationSet",
+                old_value=case.final_classification.value if case.final_classification else None,
+                new_value=payload.final_classification.value if payload.final_classification else None,
+            )
+        )
         case.final_classification = payload.final_classification
     if "assignee_id" in changes:
         old_assignee = case.assignee_id
         new_assignee = str(payload.assignee_id) if payload.assignee_id else None
         if old_assignee != new_assignee:
-            history.append(CaseHistory(actor_id=user.id, action_type="AssigneeChanged", old_value=old_assignee, new_value=new_assignee))
+            history.append(
+                CaseHistory(
+                    case_id=case.id,
+                    actor_id=user.id,
+                    action_type="AssigneeChanged",
+                    old_value=old_assignee,
+                    new_value=new_assignee,
+                )
+            )
             case.assignee_id = new_assignee
     db.add_all(history)
     db.commit()
