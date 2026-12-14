@@ -46,7 +46,7 @@ paths:
             schema:
               $ref: '#/components/schemas/LoginRequest'
             example:
-              email: analyst@example.test
+              email: analyst@example.com
               password: example-password
       responses:
         '200':
@@ -84,11 +84,11 @@ paths:
             schema:
               $ref: '#/components/schemas/ReportCreate'
             example:
-              sender_address: billing@suspicious-example.test
+              sender_address: billing@suspicious-example.com
               subject: Urgent - verify your account
               body_text: Please confirm your password using the link below.
               urls:
-                - http://suspicious-example.test/verify
+                - http://suspicious-example.com/verify
           multipart/form-data:
             schema:
               type: object
@@ -112,11 +112,11 @@ paths:
                 submitter_id: 7a1c9d2e-3b4f-4e5a-8c6d-0f1e2d3c4b5a
                 submitter_attribution_status: Verified
                 received_content:
-                  sender_address: billing@suspicious-example.test
+                  sender_address: billing@suspicious-example.com
                   subject: Urgent - verify your account
                   body_text: Please confirm your password using the link below.
                   urls:
-                    - http://suspicious-example.test/verify
+                    - http://suspicious-example.com/verify
                 case_id: 9c8b7a6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d
                 investigation_status: New
                 created_at: '2026-11-05T19:30:00Z'
@@ -152,7 +152,7 @@ paths:
                     submitter_id: 7a1c9d2e-3b4f-4e5a-8c6d-0f1e2d3c4b5a
                     submitter_attribution_status: Verified
                     received_content:
-                      sender_address: billing@suspicious-example.test
+                      sender_address: billing@suspicious-example.com
                       subject: Urgent - verify your account
                     case_id: 9c8b7a6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d
                     investigation_status: New
@@ -187,11 +187,11 @@ paths:
                 submitter_id: null
                 submitter_attribution_status: Unverified
                 received_content:
-                  sender_address: billing@suspicious-example.test
+                  sender_address: billing@suspicious-example.com
                   subject: Urgent - verify your account
                   body_text: Please confirm your password using the link below.
                   urls:
-                    - http://suspicious-example.test/verify
+                    - http://suspicious-example.com/verify
                 case_id: 9c8b7a6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d
                 investigation_status: New
                 created_at: '2026-11-05T19:30:00Z'
@@ -322,11 +322,11 @@ paths:
                   submitter_id: 7a1c9d2e-3b4f-4e5a-8c6d-0f1e2d3c4b5a
                   submitter_attribution_status: Verified
                   received_content:
-                    sender_address: billing@suspicious-example.test
+                    sender_address: billing@suspicious-example.com
                     subject: Urgent - verify your account
                     body_text: Please confirm your password using the link below.
                     urls:
-                      - http://suspicious-example.test/verify
+                      - http://suspicious-example.com/verify
                   case_id: 9c8b7a6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d
                   investigation_status: Under Review
                   created_at: '2026-11-05T19:30:00Z'

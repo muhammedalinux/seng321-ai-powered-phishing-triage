@@ -18,8 +18,8 @@ Prerequisites: Docker Engine/Desktop with Compose v2.
 4. In a second terminal, create test users from `backend/` with the interactive CLI:
 
    ```bash
-   python -m app.cli create-user --email analyst@example.test --role Analyst
-   python -m app.cli create-user --email employee@example.test --role Employee
+   python -m app.cli create-user --email analyst@example.com --role Analyst
+   python -m app.cli create-user --email employee@example.com --role Employee
    ```
 
    The CLI prompts for a password and stores only its Argon2 hash. Sign in to the frontend as an Employee to submit a synthetic report and track its case status, then sign out and in as an Analyst to review the resulting case. Analysis runs asynchronously; case details refresh for a bounded period while it is pending and display the API's eventual status and evidence.

@@ -114,7 +114,7 @@ export default function ReportEmailScreen({ onSubmitReport, loading, error, repo
               <input
                 id="sender-address"
                 type="email"
-                placeholder="security-alert@suspicious-example.test"
+                placeholder="security-alert@suspicious-example.com"
                 value={senderAddress}
                 onChange={(e) => setSenderAddress(e.target.value)}
                 required

@@ -229,7 +229,7 @@ export default function App() {
           <h2>Sign in to PhishGuard AI</h2>
           <p className="muted">Use an Employee account to submit reports or an Analyst account to review cases.</p>
           <form onSubmit={handleLogin} className="login-form">
-            <input type="email" aria-label="Email" placeholder="you@example.test" autoComplete="username" value={loginEmail} onChange={(e) => setLoginEmail(e.target.value)} required />
+            <input type="email" aria-label="Email" placeholder="you@example.com" autoComplete="username" value={loginEmail} onChange={(e) => setLoginEmail(e.target.value)} required />
             <input type="password" aria-label="Password" placeholder="Password" autoComplete="current-password" value={loginPassword} onChange={(e) => setLoginPassword(e.target.value)} required />
             <button type="submit" className="btn btn-primary" disabled={loading}>{loading ? 'Signing in...' : 'Sign In'}</button>
           </form>
