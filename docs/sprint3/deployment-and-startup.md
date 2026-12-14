@@ -13,7 +13,7 @@ Ensure the following tools are installed on the host machine before starting the
 * **Python:** 3.11 or higher
 * **Node.js & npm:** Node.js 20.x LTS or higher
 * **Git:** Latest stable version
-* **Database / LLM Access:** PostgreSQL instance (or configured local MVP database) and valid LLM API credentials
+* **Database:** PostgreSQL 16 (the MVP rules-based intake backend does not require LLM credentials)
 
 ---
 
@@ -25,14 +25,19 @@ All runtime configuration is externalized via environment variables to prevent h
 
         cp .env.example .env
 
-2. Open `.env` and populate local values (`DATABASE_URL`, `JWT_SECRET_KEY`, `LLM_API_KEY`, `CORS_ALLOWED_ORIGINS`).
-3. **Security Rule:** `.env` files are excluded via `.gitignore` and validated by the CI secret hygiene check. Never commit `.env` or real API keys.
+2. Open `.env` and populate local values (`DATABASE_URL`, `POSTGRES_PASSWORD`, `JWT_SECRET_KEY`, `CORS_ALLOWED_ORIGINS`).
+3. Optionally set `RISK_MEDIUM_THRESHOLD` (default `30`) and `RISK_CRITICAL_THRESHOLD` (default `70`); both must satisfy `0 < medium < critical <= 100`.
+4. **Security Rule:** `.env` files are excluded via `.gitignore` and validated by the CI secret hygiene check. Never commit `.env` or real API keys.
 
 ---
 
 ## 3. Local Startup Instructions
 
-### 3.1 Backend API (`backend/`)
+### 3.1 Docker Compose (recommended)
+
+From the repository root, run `docker compose up --build`. Compose waits for PostgreSQL, applies Alembic migrations, and starts the API and frontend placeholder. The API health endpoint is `http://localhost:8000/health` and its interactive documentation is `http://localhost:8000/docs`.
+
+### 3.2 Backend API (`backend/`)
 
 1. Navigate to the backend directory and create a virtual environment:
 
@@ -44,15 +49,16 @@ All runtime configuration is externalized via environment variables to prevent h
 
         pip install -r requirements.txt
 
-3. Start the FastAPI server (default port `8000`):
+3. Apply migrations and start the FastAPI server (default port `8000`):
 
+        alembic upgrade head
         uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
 
    *(Note: If the entrypoint is located at `backend/main.py`, run `uvicorn main:app --host 0.0.0.0 --port 8000 --reload` instead.)*
 
 4. Verify interactive API documentation at `http://localhost:8000/docs`.
 
-### 3.2 Frontend Web Application (`frontend/`)
+### 3.3 Frontend Web Application (`frontend/`)
 
 1. Open a second terminal and navigate to the frontend directory:
 
@@ -74,7 +80,7 @@ All runtime configuration is externalized via environment variables to prevent h
 
 Before tagging any MVP release, verify that the **Sprint 3 MVP CI Pipeline** (`.github/workflows/ci.yml`) passes on the target `develop` commit:
 * **Repository & OpenAPI Validation:** Confirms valid YAML/OpenAPI schemas and zero committed `.env` secrets.
-* **Backend Unit Tests & Coverage Gate:** Runs `pytest` and enforces **`>= 50%` code coverage** (`--cov-fail-under=50`).
+* **Backend Unit Tests & Coverage Gate:** From `backend/`, runs `python -m pytest --cov=app --cov-fail-under=50`; coverage measures application code in `app/` and enforces **`>= 50%`**.
 * **Frontend Build & Tests:** Runs `npm run build` and test suites.
 * **Artifacts:** Test (`junit.xml`) and coverage (`coverage.xml`, `htmlcov`) reports are published in the GitHub Actions run summary.
 

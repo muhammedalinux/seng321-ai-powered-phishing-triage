@@ -111,13 +111,13 @@ jobs:
           mkdir -p reports/backend
           if [ -d "backend" ]; then
             cd backend
-            pytest --cov=. --cov-fail-under=50 \
+            python -m pytest --cov=app --cov-fail-under=50 \
               --junitxml=../reports/backend/junit.xml \
               --cov-report=xml:../reports/backend/coverage.xml \
               --cov-report=html:../reports/backend/htmlcov \
               --cov-report=term-missing
           else
-            pytest --cov=. --cov-fail-under=50 \
+            python -m pytest --cov=app --cov-fail-under=50 \
               --junitxml=reports/backend/junit.xml \
               --cov-report=xml:reports/backend/coverage.xml \
               --cov-report=html:reports/backend/htmlcov \
