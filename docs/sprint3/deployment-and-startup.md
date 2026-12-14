@@ -79,7 +79,7 @@ From the repository root, run `docker compose up --build`. Compose waits for Pos
 
 Before tagging any MVP release, verify that the **Sprint 3 MVP CI Pipeline** (`.github/workflows/ci.yml`) passes on the target `develop` commit:
 * **Repository & OpenAPI Validation:** Confirms valid YAML/OpenAPI schemas and zero committed `.env` secrets.
-* **Backend Unit Tests & Coverage Gate:** Runs `pytest` and enforces **`>= 50%` code coverage** (`--cov-fail-under=50`).
+* **Backend Unit Tests & Coverage Gate:** From `backend/`, runs `python -m pytest --cov=app --cov-fail-under=50`; coverage measures application code in `app/` and enforces **`>= 50%`**.
 * **Frontend Build & Tests:** Runs `npm run build` and test suites.
 * **Artifacts:** Test (`junit.xml`) and coverage (`coverage.xml`, `htmlcov`) reports are published in the GitHub Actions run summary.
 

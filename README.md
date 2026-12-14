@@ -53,8 +53,10 @@ Do not commit `.env` files or real secrets. See `.env.example` for a sanitized l
 From `backend/`, install the test packages and run:
 
 ```bash
-pip install pytest pytest-cov httpx
-pytest --cov=app --cov-report=term-missing
+python -m pip install -r requirements.txt pytest pytest-cov httpx
+python -m pytest --cov=app --cov-fail-under=50 --cov-report=term-missing
 ```
+
+Coverage is measured against application code in `app/`; tests are excluded. CI uses the same test invocation and enforces a 50% minimum.
 
 The issue #48 tests use an isolated in-memory SQLite database for repeatable integration tests. Runtime and Docker configuration use PostgreSQL.
