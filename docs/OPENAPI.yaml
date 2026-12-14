@@ -12,7 +12,7 @@ info:
     - Account and mailbox administration (System Administrator) is out of the MVP API scope.
   version: 1.1.0
 servers:
-  - url: http://localhost:8080/api/v1
+  - url: http://localhost:8000/api/v1
     description: Local development server
 
 tags:
@@ -361,6 +361,7 @@ paths:
         - `New` to `Under Review` is allowed regardless of `analysis_status` (pending, completed or failed).
         - `Under Review` to `Resolved` is allowed only when a `final_classification` (`Phishing`, `Legitimate` or `Inconclusive`) is sent in the same request or already recorded; otherwise 400. The status change and classification are saved atomically.
         - Any other lifecycle transition returns 409 and changes nothing.
+        - A `Resolved` case is final; status, assignment, and classification cannot be changed afterward.
         - `assignee_id` must belong to a user with the Analyst role; otherwise 400. A case can be reassigned.
         - The risk assessment is never changed by this operation and the advisory score never becomes the final classification automatically.
         Every change is recorded in the case history.

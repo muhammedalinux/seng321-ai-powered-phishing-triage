@@ -11,7 +11,7 @@ export function getAuthToken() {
 }
 
 export function getStoredRole() {
-  return localStorage.getItem(ROLE_KEY) || 'Analyst';
+  return localStorage.getItem(ROLE_KEY) || '';
 }
 
 export function setAuthSession(token, role) {
@@ -85,6 +85,19 @@ export const apiClient = {
     });
   },
 
+  listReports(params = {}) {
+    const search = new URLSearchParams();
+    Object.entries(params).forEach(([key, value]) => {
+      if (value !== undefined && value !== null && value !== '') search.set(key, String(value));
+    });
+    const qs = search.toString();
+    return request(`/reports${qs ? `?${qs}` : ''}`);
+  },
+
+  getReport(reportId) {
+    return request(`/reports/${reportId}`);
+  },
+
   listCases(params = {}) {
     const search = new URLSearchParams();
     Object.entries(params).forEach(([key, value]) => {
@@ -122,9 +135,5 @@ export const apiClient = {
     return request(`/reports/${reportId}/analysis`, {
       method: 'POST',
     });
-  },
-
-  getMetricsSummary() {
-    return request('/metrics/summary');
   },
 };

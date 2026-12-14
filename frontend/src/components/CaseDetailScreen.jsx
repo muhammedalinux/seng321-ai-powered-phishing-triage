@@ -15,6 +15,7 @@ export default function CaseDetailScreen({
   onBack,
   onStartReview,
   onRetryAnalysis,
+  onRefresh,
 }) {
   if (loading) {
     return (
@@ -57,6 +58,9 @@ export default function CaseDetailScreen({
       <div className="toolbar">
         <button type="button" className="btn btn-secondary" onClick={onBack}>
           ← Back to Queue
+        </button>
+        <button type="button" className="btn btn-secondary" onClick={onRefresh} disabled={loading}>
+          Refresh assessment
         </button>
         <button type="button" className="btn btn-primary" onClick={() => onStartReview(caseItem.id)}>
           {caseItem.investigation_status === 'Resolved'
