@@ -12,12 +12,22 @@ This report covers the automated unit tests for the Sprint 3 MVP backend and the
 
 ## 1. Scope
 
-The backend on `develop` currently provides the FastAPI application setup (`backend/app/main.py`) with the `/health` endpoint, CORS configuration, and the generated API documentation. The unit tests cover all of this code.
+The tests run against the backend from #48 (authentication, reports, cases) and #49 (offline risk analysis).
 
-Not covered yet:
+| Area | Tested by | File |
+| --- | --- | --- |
+| Application setup: `/health`, error codes, API docs, CORS | QA (this issue) | `test_health.py`, `test_app_setup.py` |
+| Risk rules, category thresholds, URL extraction, `.eml` parsing limits | QA (this issue) | `test_qa_risk_rules.py` |
+| Settings validation (secrets, CORS list, risk thresholds) | QA (this issue) | `test_qa_config.py` |
+| Sign-in, report creation, ownership, case access | Backend (#48) | `test_auth_reports.py` |
+| Advisory analysis, retry, failure handling | Backend (#49) | `test_email_analysis.py` |
 
-- **Risk scoring and request validation:** planned in #48 and #49 and not merged yet. Their tests will be added with that code.
-- **Frontend:** `frontend/` currently contains only the React entry point and has no test script, so there is no frontend logic to test in this sprint.
+Not covered in this sprint:
+
+- **Frontend:** `frontend/` contains only the React entry point and has no test script, so there is no frontend logic to test yet.
+- **Performance and usability scenarios** from the test plan (QM-03 to QM-05, QM-13): these need a running system and are planned for the next sprint.
+
+All test data is synthetic. Addresses use `example.test`, IP addresses use the documentation range `192.0.2.0/24`, and no link is opened or attachment run.
 
 ## 2. How to Run
 
@@ -25,48 +35,71 @@ From the `backend/` folder:
 
 ```bash
 pip install -r requirements-dev.txt
-pytest --cov=. --cov-report=term-missing
+python -m pytest --cov=app --cov-fail-under=50 --cov-report=term-missing
 ```
 
-The CI pipeline (#53, `.github/workflows/ci.yml`) runs `pytest --cov=. --cov-fail-under=50` in the same folder on every pull request to `develop` and `main`, and fails if coverage is below 50%. The test setup follows this command, so no change to the CI file was needed.
+This is the same command the CI pipeline (#53, `.github/workflows/ci.yml`) runs on every pull request to `develop` and `main`, and fails if coverage is below 50%. Coverage is measured on the `app` package only, so test files do not raise the figure. `backend/setup.cfg` also excludes `tests/` as a second safeguard.
 
-Coverage is measured on application code only. `backend/setup.cfg` excludes the `tests/` folder, so the test files do not raise the coverage figure.
+## 3. QA Test Cases
 
-## 3. Test Cases
-
-| ID | Test | Expected result | File |
+| ID | Test | Expected result | Test plan link |
 | --- | --- | --- | --- |
-| UT-01 | `GET /health` | `200` | `test_health.py` |
-| UT-02 | `GET /health` body | `{"status": "ok", "service": "phishing-triage-backend"}` | `test_health.py` |
-| UT-03 | `GET /health` content type | `application/json` | `test_health.py` |
-| UT-04 | `POST /health` | `405` | `test_health.py` |
-| UT-05 | `GET` an unknown path | `404` | `test_health.py` |
-| UT-06 | `GET /openapi.json` | `200`, title is "AI-Assisted Phishing Triage API" | `test_app_setup.py` |
-| UT-07 | OpenAPI schema | Lists `GET /health` | `test_app_setup.py` |
-| UT-08 | `GET /docs` | `200`, HTML page | `test_app_setup.py` |
-| UT-09 | Request from the frontend origin | CORS header allows `http://localhost:5173` | `test_app_setup.py` |
-| UT-10 | CORS preflight from the frontend origin | `200`, origin allowed | `test_app_setup.py` |
+| UT-01 – UT-05 | `/health` status, body, and content type; `POST /health`; unknown path | `200`, expected JSON, `405`, `404` | — |
+| UT-06 – UT-08 | OpenAPI schema and `/docs` | Title "AI-Assisted Phishing Triage API", `/health` listed, HTML docs | OpenAPI |
+| UT-09 – UT-10 | CORS request and preflight from `http://localhost:5173` | Origin allowed | NFR-001 |
+| UT-11 | Scores below 0 or above 100 | Clamped to Low or Critical | FR-009 |
+| UT-12 | Invalid category thresholds | Rejected | FR-009 |
+| UT-13 | Custom thresholds 40 and 80 | Low, Medium, Critical at the right boundaries | FR-009 |
+| UT-14 – UT-16 | URL extraction: no links, duplicates and trailing punctuation, 100-URL limit | Clean, unique list within the limit | FR-006 |
+| UT-17 | Message with no indicators | Score 0 with an explanation | FR-009 |
+| UT-18 – UT-19 | Urgency (15) and credential request (30) rules | Correct points and evidence source | FR-009 |
+| UT-20 – UT-21 | Reply-To domain same (any case) or different | 0 or 20 points | FR-009 |
+| UT-22 – UT-23 | Executable vs. document attachment names | 25 or 0 points | FR-009 |
+| UT-24 | Each URL rule (HTTP, IP, punycode, long host, no host, broken host) | Correct points; evidence says the link was not visited | FR-006, TC-22 |
+| UT-25 | Several URL signals | Only the strongest counts | FR-009 |
+| UT-26 | All signals together | Score capped at 100 | FR-009 |
+| UT-27 | Email text tells the system to classify it as legitimate | Score unchanged | TC-19 |
+| UT-28 – UT-29 | `.eml` without `From`; HTML-only body | No sender domain; no body or URLs | FR-003 |
+| UT-30 | `.eml` without authentication headers | SPF/DKIM results not invented | TC-23 |
+| UT-31 | Attachment names with folder paths | Only the file name is kept | FR-006 |
+| UT-32 | `.eml` with more than 100 MIME parts | Rejected | FR-006 |
+| UT-33 – UT-38 | Settings: defaults, CORS list, weak production secret, strong secret, invalid thresholds, cache | Correct values or `RuntimeError` | NFR-001 |
 
 ## 4. Results
 
 | Item | Result |
 | --- | --- |
-| Local run | 10 passed, coverage 100% (7 of 7 statements in `app/main.py`), Python 3.12.6 on macOS |
-| CI run | [GitHub Actions run #16](https://github.com/muhammedalinux/seng321-ai-powered-phishing-triage/pull/60/checks), job "Backend Build, Unit Tests & Coverage (>=50%)" |
-| Tests passed | 10 / 10 (Python 3.11.18 on ubuntu-latest) |
-| Coverage | 100.00% (7 of 7 statements in `app/main.py`) |
+| Local run | 84 passed (Python 3.12.6 on macOS), branch `issue52-unit-tests` with #48 and #49 merged in |
+| CI run | [GitHub Actions checks for PR #60](https://github.com/muhammedalinux/seng321-ai-powered-phishing-triage/pull/60/checks), job "Backend Build, Unit Tests & Coverage (>=50%)" |
+| Tests passed | 84 / 84: 58 QA tests from this issue (48 for the #48 and #49 code, 10 for the application setup) and 26 backend tests from #48 and #49 |
+| Coverage | 87% of the `app` package (805 statements, 104 not covered) |
 | Coverage threshold | 50% |
 | Reports | `junit.xml`, `coverage.xml`, and `htmlcov` in the `backend-test-and-coverage-reports` artifact |
 
-## 5. Findings
+## 5. Remaining Coverage Gaps
 
-| ID | Finding | Owner |
+| File | Coverage | Not covered |
 | --- | --- | --- |
-| F-01 | `backend/app/main.py` allows all origins (`*`) with credentials. `.env.example` already defines `CORS_ALLOWED_ORIGINS` for this. The app should read the allowed origins from this variable. | Burak |
-| F-02 | The business endpoints in `docs/OPENAPI.yaml` are not implemented yet, so test plan scenarios TC-01 to TC-38 cannot be automated in this sprint. | Burak, Çağan |
-| F-03 | `README.md` uses "AI-Powered"; the other documents use "AI-Assisted". | Ezgi |
+| `app/cli.py` | 0% | Command-line tool for creating users. It runs outside the API and has no tests yet. |
+| `app/db/session.py` | 72% | The real database session. Tests use an in-memory SQLite database instead. |
+| `app/api/routes.py` | 79% | The path that marks an analysis as Failed when the analysis queue is full, and some rarely used error branches. |
+| `app/api/errors.py` | 79% | The handler for unexpected server errors (`500`). |
+| `app/services/analysis_runner.py` | 81% | Queue saturation and shutdown branches. |
+| `app/core/security.py` | 91% | `verify_password` with a corrupted password hash. |
 
-## 6. Next Steps
+All other application files are at 95% or higher.
 
-- Add unit tests for each business endpoint as it is merged, starting with sign-in (TC-01 to TC-06) and report submission (TC-07 to TC-12).
+## 6. Findings
+
+| ID | Finding | Status | Owner |
+| --- | --- | --- | --- |
+| F-01 | The first backend skeleton allowed all CORS origins with credentials. | Fixed in #48: origins now come from `CORS_ALLOWED_ORIGINS`. | Burak |
+| F-02 | Sprint 3 documents are split between `docs/sprint3/` and `docs/sprint-3/`. | Open | Ezgi |
+| F-03 | `README.md` used "AI-Powered" while the other documents use "AI-Assisted". | Fixed in #48 | Burak |
+
+## 7. Next Steps
+
+- Add tests for the gaps in Section 5, starting with the full-queue path in `routes.py` and `analysis_runner.py`.
+- Add API tests for the remaining test plan scenarios as the endpoints are completed (case status changes TC-24 to TC-32).
+- Add frontend tests once the frontend has a test script.
 - Keep coverage at or above 50% on every pull request.
