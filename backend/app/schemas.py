@@ -132,5 +132,3 @@ class CaseList(BaseModel):
     page: int
     page_size: int
     total: int
-
-
