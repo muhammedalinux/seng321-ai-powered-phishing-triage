@@ -1,14 +1,60 @@
-# seng321-ai-powered-phishing-triage
+# AI-Assisted Phishing Triage System
 
-AI-Powered Phishing Triage System (SENG 321 – Fall 2026).
+SENG 321 Sprint 3 MVP. The backend is a Python/FastAPI modular monolith backed by PostgreSQL. The public contract is maintained in [`docs/OPENAPI.yaml`](docs/OPENAPI.yaml); MVP scope and acceptance criteria are in [`docs/sprint-3/MVP_SCOPE.md`](docs/sprint-3/MVP_SCOPE.md).
 
-## Project Structure
-- `backend/` — FastAPI backend service and `requirements.txt`
-- `frontend/` — React (Vite) frontend application and `package.json`
-- `docs/` — Project documentation
-- `docker-compose.yml` — PostgreSQL, FastAPI backend, and React frontend services
+## Run locally with Docker Compose
 
-## Quick Start
-1. Copy `.env.example` to `.env` if needed.
-2. Run `docker compose up --build`
-3. Open `http://localhost:5173` (frontend) and `http://localhost:8000/health` (backend).
+Prerequisites: Docker Engine/Desktop with Compose v2.
+
+1. Copy `.env.example` to `.env` and replace `JWT_SECRET_KEY` with a local random value. PostgreSQL compose credentials default to local development values; override `POSTGRES_USER`, `POSTGRES_PASSWORD`, and `POSTGRES_DB` in `.env` if desired.
+2. Start PostgreSQL and the API:
+
+   ```bash
+   docker compose up --build
+   ```
+
+   Compose applies Alembic migrations before starting the API.
+3. Check `http://localhost:8000/health` and open `http://localhost:8000/docs`.
+
+The frontend placeholder is available at `http://localhost:5173`. This issue implements backend APIs only.
+
+## Run the backend directly
+
+Use Python 3.11+ and a PostgreSQL 16 instance. From the repository root:
+
+```bash
+cp .env.example .env
+cd backend
+python -m venv .venv
+source .venv/bin/activate       # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+alembic upgrade head
+python -m app.cli create-user --email analyst@example.com --role Analyst
+uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+```
+
+Create an Employee account using the same command with `--role Employee`. Passwords are entered interactively and stored as Argon2 hashes. The API intentionally has no public user-administration endpoint in the MVP.
+
+## Configuration
+
+| Variable | Purpose |
+| --- | --- |
+| `APP_ENV` | Runtime mode. Production requires a unique JWT secret. |
+| `DATABASE_URL` | SQLAlchemy PostgreSQL connection URL, e.g. `postgresql://user:password@localhost:5432/phishing_triage`. |
+| `JWT_SECRET_KEY` | JWT signing secret; use at least 32 random characters in production. |
+| `JWT_ALGORITHM` | JWT signing algorithm; defaults to `HS256`. |
+| `ACCESS_TOKEN_EXPIRE_MINUTES` | Access-token lifetime; defaults to 60 minutes. |
+| `CORS_ALLOWED_ORIGINS` | Comma-separated list of trusted browser origins. |
+
+Do not commit `.env` files or real secrets. See `.env.example` for a sanitized local template.
+
+## Backend tests
+
+From `backend/`, install the test packages and run:
+
+```bash
+pip install pytest pytest-cov httpx
+pytest --cov=app --cov-report=term-missing
+```
+
+The issue #48 tests use an isolated in-memory SQLite database for repeatable integration tests. Runtime and Docker configuration use PostgreSQL.

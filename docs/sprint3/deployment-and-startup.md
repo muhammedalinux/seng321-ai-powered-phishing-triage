@@ -13,7 +13,7 @@ Ensure the following tools are installed on the host machine before starting the
 * **Python:** 3.11 or higher
 * **Node.js & npm:** Node.js 20.x LTS or higher
 * **Git:** Latest stable version
-* **Database / LLM Access:** PostgreSQL instance (or configured local MVP database) and valid LLM API credentials
+* **Database:** PostgreSQL 16 (the MVP rules-based intake backend does not require LLM credentials)
 
 ---
 
@@ -25,14 +25,18 @@ All runtime configuration is externalized via environment variables to prevent h
 
         cp .env.example .env
 
-2. Open `.env` and populate local values (`DATABASE_URL`, `JWT_SECRET_KEY`, `LLM_API_KEY`, `CORS_ALLOWED_ORIGINS`).
+2. Open `.env` and populate local values (`DATABASE_URL`, `POSTGRES_PASSWORD`, `JWT_SECRET_KEY`, `CORS_ALLOWED_ORIGINS`).
 3. **Security Rule:** `.env` files are excluded via `.gitignore` and validated by the CI secret hygiene check. Never commit `.env` or real API keys.
 
 ---
 
 ## 3. Local Startup Instructions
 
-### 3.1 Backend API (`backend/`)
+### 3.1 Docker Compose (recommended)
+
+From the repository root, run `docker compose up --build`. Compose waits for PostgreSQL, applies Alembic migrations, and starts the API and frontend placeholder. The API health endpoint is `http://localhost:8000/health` and its interactive documentation is `http://localhost:8000/docs`.
+
+### 3.2 Backend API (`backend/`)
 
 1. Navigate to the backend directory and create a virtual environment:
 
@@ -44,15 +48,16 @@ All runtime configuration is externalized via environment variables to prevent h
 
         pip install -r requirements.txt
 
-3. Start the FastAPI server (default port `8000`):
+3. Apply migrations and start the FastAPI server (default port `8000`):
 
+        alembic upgrade head
         uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
 
    *(Note: If the entrypoint is located at `backend/main.py`, run `uvicorn main:app --host 0.0.0.0 --port 8000 --reload` instead.)*
 
 4. Verify interactive API documentation at `http://localhost:8000/docs`.
 
-### 3.2 Frontend Web Application (`frontend/`)
+### 3.3 Frontend Web Application (`frontend/`)
 
 1. Open a second terminal and navigate to the frontend directory:
 
