@@ -45,6 +45,7 @@ def create_app() -> FastAPI:
             ("/api/v1/reports", "post"): (400, 401, 403, 413, 415, 500),
             ("/api/v1/reports", "get"): (400, 401),
             ("/api/v1/reports/{id}", "get"): (401, 403, 404),
+            ("/api/v1/reports/{id}/analysis", "post"): (401, 403, 404, 409),
             ("/api/v1/cases", "get"): (400, 401, 403),
             ("/api/v1/cases/{id}", "get"): (401, 403, 404),
         }

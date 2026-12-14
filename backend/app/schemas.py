@@ -25,11 +25,48 @@ class LoginResponse(BaseModel):
     role: Role
 
 
+class AttachmentMetadataInput(BaseModel):
+    filename: str = Field(min_length=1, max_length=255)
+    content_type: str | None = Field(default=None, max_length=128)
+    disposition: str | None = Field(default=None, max_length=32)
+    size_bytes: int | None = Field(default=None, ge=0, le=5 * 1024 * 1024)
+
+    @field_validator("filename")
+    @classmethod
+    def filename_is_a_basename(cls, value: str) -> str:
+        name = value.replace("\\", "/").rsplit("/", 1)[-1]
+        if not name.strip():
+            raise ValueError("filename must include a basename")
+        return name
+
+
 class ReportCreate(BaseModel):
     sender_address: EmailStr
     subject: str = Field(min_length=1, max_length=998)
-    body_text: str | None = None
+    body_text: str | None = Field(default=None, max_length=1_000_000)
     urls: list[str] = Field(default_factory=list, max_length=100)
+    reply_to_addresses: list[EmailStr] = Field(default_factory=list, max_length=10)
+    safe_headers: dict[str, str] = Field(default_factory=dict)
+    attachment_metadata: list[AttachmentMetadataInput] = Field(default_factory=list, max_length=50)
+
+    @field_validator("urls")
+    @classmethod
+    def urls_are_bounded(cls, values: list[str]) -> list[str]:
+        if any(len(value) > 2048 for value in values):
+            raise ValueError("each URL must be at most 2048 characters")
+        return values
+
+    @field_validator("safe_headers")
+    @classmethod
+    def headers_are_allowlisted(cls, values: dict[str, str]) -> dict[str, str]:
+        allowed = {"date", "message-id", "return-path", "authentication-results", "received-spf"}
+        normalized: dict[str, str] = {}
+        for name, value in values.items():
+            key = name.strip().lower()
+            if key not in allowed or len(value) > 512:
+                raise ValueError("safe_headers contains an unsupported header or an oversized value")
+            normalized[key] = "".join(ch for ch in value if ch.isprintable() or ch in "\t ")
+        return normalized
 
     @field_validator("subject")
     @classmethod
@@ -54,6 +91,7 @@ class ReportRead(BaseModel):
     submitter_id: UUID | None
     submitter_attribution_status: str
     received_content: ReceivedContent
+    safe_metadata: dict
     case_id: UUID
     investigation_status: InvestigationStatus
     created_at: datetime
@@ -76,6 +114,7 @@ class ReportRead(BaseModel):
                     "body_text": value.body_text,
                     "urls": value.urls or [],
                 },
+                "safe_metadata": value.safe_metadata or {},
                 "case_id": case.id,
                 "investigation_status": case.investigation_status,
                 "created_at": value.created_at,

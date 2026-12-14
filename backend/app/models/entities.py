@@ -68,6 +68,7 @@ class Report(Base):
     subject: Mapped[str] = mapped_column(String(998), nullable=False)
     body_text: Mapped[str | None] = mapped_column(Text, nullable=True)
     urls: Mapped[list] = mapped_column(JSON, default=list, nullable=False)
+    safe_metadata: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False, index=True)
 
     case: Mapped["Case"] = relationship(back_populates="report", uselist=False, cascade="all, delete-orphan")

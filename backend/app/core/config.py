@@ -17,6 +17,8 @@ class Settings:
     jwt_algorithm: str
     access_token_expire_minutes: int
     cors_allowed_origins: list[str]
+    risk_medium_threshold: int
+    risk_critical_threshold: int
 
 
 @lru_cache(maxsize=1)
@@ -26,6 +28,10 @@ def get_settings() -> Settings:
     app_env = os.getenv("APP_ENV", "development").lower()
     if app_env == "production" and (len(secret) < 32 or secret.startswith("local-development")):
         raise RuntimeError("JWT_SECRET_KEY must be a unique secret of at least 32 characters in production")
+    medium = int(os.getenv("RISK_MEDIUM_THRESHOLD", "30"))
+    critical = int(os.getenv("RISK_CRITICAL_THRESHOLD", "70"))
+    if not 0 < medium < critical <= 100:
+        raise RuntimeError("Risk thresholds must satisfy 0 < medium < critical <= 100")
     return Settings(
         app_env=app_env,
         database_url=os.getenv(
@@ -36,6 +42,8 @@ def get_settings() -> Settings:
         jwt_algorithm=os.getenv("JWT_ALGORITHM", "HS256"),
         access_token_expire_minutes=int(os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", "60")),
         cors_allowed_origins=[item.strip() for item in origins.split(",") if item.strip()],
+        risk_medium_threshold=medium,
+        risk_critical_threshold=critical,
     )
 
 
