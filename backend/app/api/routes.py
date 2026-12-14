@@ -1,15 +1,14 @@
 """Public MVP API endpoints implemented for issue #48."""
 
-from email import policy
-from email.parser import BytesParser
-from email.utils import getaddresses
 import json
 import logging
 from pathlib import PurePath
+from typing import Any
+from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request
 from pydantic import ValidationError
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, joinedload
 
@@ -35,11 +34,15 @@ from app.schemas import (
     ReportCreate,
     ReportList,
     ReportRead,
+    RiskAssessmentRead,
 )
+from app.services.analysis_runner import enqueue_analysis
+from app.services.email_analysis import EmailParseError, extract_urls, parse_eml
 
 logger = logging.getLogger(__name__)
 api_router = APIRouter()
 MAX_EML_BYTES = 5 * 1024 * 1024
+MAX_JSON_BYTES = 2 * 1024 * 1024
 
 
 @api_router.post("/auth/login", response_model=LoginResponse, tags=["Auth"])
@@ -51,45 +54,55 @@ def login(payload: LoginRequest, db: Session = Depends(get_db)):
     return LoginResponse(access_token=token, expires_in=expires_in, role=user.role)
 
 
-def _parse_eml(raw: bytes) -> ReportCreate:
-    try:
-        message = BytesParser(policy=policy.default).parsebytes(raw)
-        sender = message.get("From")
-        subject = str(message.get("Subject", ""))
-        addresses = getaddresses([str(sender or "")])
-        sender_address = next((address for _, address in addresses if address), "")
-        text_parts = []
-        if not message.is_multipart():
-            if message.get_content_type() == "text/plain" and not message.get_content_disposition() == "attachment":
-                text_parts.append(message.get_content())
-        else:
-            for part in message.walk():
-                if part.is_multipart() or part.get_content_disposition() == "attachment":
-                    continue
-                if part.get_content_type() == "text/plain":
-                    try:
-                        text_parts.append(part.get_content())
-                    except (LookupError, UnicodeError, ValueError):
-                        continue
-        return ReportCreate(
-            sender_address=sender_address,
-            subject=subject,
-            body_text="\n".join(str(part) for part in text_parts).strip() or None,
-            urls=[],
-        )
-    except ValidationError:
-        raise
-    except Exception as exc:
-        raise ValueError("The .eml message could not be parsed.") from exc
+def _parse_eml(raw: bytes) -> tuple[ReportCreate, dict[str, Any]]:
+    parsed = parse_eml(raw)
+    payload = ReportCreate(
+        sender_address=parsed.sender_address,
+        subject=parsed.subject,
+        body_text=parsed.body_text,
+        urls=parsed.urls,
+    )
+    return payload, parsed.safe_metadata
 
 
-async def _report_payload(request: Request) -> ReportCreate:
+async def _report_payload(request: Request) -> tuple[ReportCreate, dict[str, Any]]:
     content_type = request.headers.get("content-type", "").lower()
     try:
         if content_type.startswith("application/json"):
-            raw = await request.json()
-            return ReportCreate.model_validate(raw)
+            body = bytearray()
+            async for chunk in request.stream():
+                if len(body) + len(chunk) > MAX_JSON_BYTES:
+                    raise HTTPException(status_code=413, detail="JSON report exceeds the 2 MB size limit.")
+                body.extend(chunk)
+            raw = json.loads(body.decode("utf-8"))
+            payload = ReportCreate.model_validate(raw)
+            body_urls = extract_urls(payload.body_text)
+            urls = list(dict.fromkeys([*body_urls, *payload.urls]))[:100]
+            url_sources = {url: "json.body_text" for url in body_urls}
+            for url in payload.urls:
+                url_sources.setdefault(url, "json.urls")
+            metadata = {
+                "source": "json",
+                "sender_provenance": "json.sender_address",
+                "subject_provenance": "json.subject",
+                "body_provenance": "json.body_text",
+                "url_provenance": [url_sources[url] for url in urls],
+                "reply_to_addresses": [str(address) for address in payload.reply_to_addresses],
+                "headers": payload.safe_headers,
+                "attachments": [
+                    {
+                        **item.model_dump(exclude_none=True),
+                        "source": "json.attachment_metadata",
+                    }
+                    for item in payload.attachment_metadata
+                ],
+                "reply_to_provenance": "json.reply_to_addresses",
+            }
+            return payload.model_copy(update={"urls": urls}), metadata
         if content_type.startswith("multipart/form-data"):
+            content_length = request.headers.get("content-length")
+            if content_length and content_length.isdigit() and int(content_length) > MAX_EML_BYTES + 256 * 1024:
+                raise HTTPException(status_code=413, detail="Uploaded request exceeds the bounded .eml size limit.")
             form = await request.form()
             upload = form.get("eml_file")
             if upload is None or not hasattr(upload, "read"):
@@ -106,7 +119,7 @@ async def _report_payload(request: Request) -> ReportCreate:
     except ValidationError as exc:
         details = "; ".join(error["msg"] for error in exc.errors())
         raise HTTPException(status_code=400, detail=details or "Invalid report data.") from exc
-    except (json.JSONDecodeError, UnicodeDecodeError, ValueError) as exc:
+    except (json.JSONDecodeError, UnicodeDecodeError, ValueError, EmailParseError) as exc:
         raise HTTPException(status_code=400, detail=str(exc) or "Invalid report data.") from exc
 
 
@@ -133,10 +146,11 @@ async def _report_payload(request: Request) -> ReportCreate:
 )
 async def create_report(
     request: Request,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
     user: User = Depends(require_roles(Role.EMPLOYEE)),
 ):
-    payload = await _report_payload(request)
+    payload, safe_metadata = await _report_payload(request)
     report = Report(
         source_channel="Manual",
         submitter_id=user.id,
@@ -145,6 +159,7 @@ async def create_report(
         subject=payload.subject,
         body_text=payload.body_text,
         urls=payload.urls,
+        safe_metadata=safe_metadata,
     )
     case = Case(report=report, investigation_status=InvestigationStatus.NEW)
     assessment = RiskAssessment(case=case, analysis_status=AnalysisStatus.PENDING, evidence=[])
@@ -154,11 +169,80 @@ async def create_report(
         db.commit()
         db.refresh(report)
         db.refresh(case)
+        background_tasks.add_task(_queue_report_analysis, report.id)
         return report
     except SQLAlchemyError as exc:
         db.rollback()
         logger.exception("Report transaction failed")
         raise HTTPException(status_code=500, detail="Report could not be saved.") from exc
+
+
+def _queue_report_analysis(report_id: str) -> None:
+    if enqueue_analysis(report_id):
+        return
+    from app.db.session import SessionLocal
+
+    db = SessionLocal()
+    try:
+        assessment = db.scalar(
+            select(RiskAssessment)
+            .join(Case, Case.id == RiskAssessment.case_id)
+            .where(Case.report_id == report_id, RiskAssessment.analysis_status == AnalysisStatus.PENDING)
+        )
+        if assessment is not None:
+            assessment.analysis_status = AnalysisStatus.FAILED
+            assessment.failure_reason = "Analysis queue is temporarily full; retry is available."
+            assessment.completed_at = datetime.now(timezone.utc)
+            db.commit()
+    except SQLAlchemyError:
+        db.rollback()
+        logger.warning("Could not mark saturated analysis request as failed for report id %s", report_id)
+    finally:
+        db.close()
+
+
+@api_router.post(
+    "/reports/{id}/analysis",
+    response_model=RiskAssessmentRead,
+    status_code=202,
+    tags=["Reports"],
+)
+def retry_report_analysis(
+    id: str,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db),
+    _: User = Depends(require_roles(Role.ANALYST)),
+):
+    report = db.scalar(select(Report).options(joinedload(Report.case)).where(Report.id == id))
+    if report is None:
+        raise HTTPException(status_code=404, detail="Report not found.")
+    assessment = report.case.risk_assessment
+    if assessment is None:
+        raise HTTPException(status_code=409, detail="Risk assessment is unavailable.")
+    result = db.execute(
+        update(RiskAssessment)
+        .where(
+            RiskAssessment.id == assessment.id,
+            RiskAssessment.analysis_status == AnalysisStatus.FAILED,
+        )
+        .values(
+            analysis_status=AnalysisStatus.PENDING,
+            risk_category=None,
+            score=None,
+            evidence=[],
+            model_version=None,
+            failure_reason=None,
+            completed_at=None,
+        )
+        .execution_options(synchronize_session=False)
+    )
+    if result.rowcount != 1:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Only failed analyses can be retried.")
+    db.commit()
+    db.refresh(assessment)
+    background_tasks.add_task(_queue_report_analysis, report.id)
+    return assessment
 
 
 def _report_accessible(report: Report, user: User) -> bool:

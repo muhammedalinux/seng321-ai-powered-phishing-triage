@@ -71,9 +71,10 @@ paths:
       summary: Submit a suspicious email report
       description: |
         Allows an authenticated employee to submit a suspicious email, either as JSON fields or by uploading the original `.eml` file.
-        Automatically generates exactly one linked Case (`investigation_status=New`) and its RiskAssessment (`analysis_status=Pending`).
+        Automatically generates exactly one linked Case (`investigation_status=New`) and its RiskAssessment (`analysis_status=Pending`), then starts deterministic offline analysis asynchronously. Risk analysis never changes Case investigation status or analyst classification.
         An uploaded `.eml` file is parsed as text only; attachments are never opened and links are never followed.
         Uploaded `.eml` files are limited to 5 MB; larger files return 413 and do not create a Report.
+        JSON requests are limited to 2 MB; extracted bodies, URLs, headers, and attachment metadata have additional field-level limits.
       tags:
         - Reports
       requestBody:
@@ -654,12 +655,47 @@ components:
           description: Subject line of the suspicious email.
         body_text:
           type: string
+          maxLength: 1000000
           description: Extracted text body of the email.
         urls:
           type: array
+          maxItems: 100
           items:
             type: string
           description: List of URLs extracted safely without execution.
+        reply_to_addresses:
+          type: array
+          maxItems: 10
+          items:
+            type: string
+            format: email
+          description: Optional untrusted Reply-To metadata supplied with JSON reports.
+        safe_headers:
+          type: object
+          description: Optional bounded allowlisted header values supplied with JSON reports.
+          additionalProperties:
+            type: string
+        attachment_metadata:
+          type: array
+          maxItems: 50
+          description: Optional metadata only; attachment content is never accepted or executed through these fields.
+          items:
+            type: object
+            required: [filename]
+            properties:
+              filename:
+                type: string
+                maxLength: 255
+              content_type:
+                type: string
+                maxLength: 128
+              disposition:
+                type: string
+                maxLength: 32
+              size_bytes:
+                type: integer
+                minimum: 0
+                maximum: 5242880
 
     Report:
       type: object
@@ -668,6 +704,7 @@ components:
         - source_channel
         - submitter_attribution_status
         - received_content
+        - safe_metadata
         - case_id
         - investigation_status
         - created_at
@@ -689,6 +726,10 @@ components:
           description: Only Verified reports are visible in the employee's history. A forwarded email's `From` header or a directory address match does not make a report Verified.
         received_content:
           $ref: '#/components/schemas/ReceivedContent'
+        safe_metadata:
+          type: object
+          description: Bounded allowlisted email headers, attachment metadata, and extraction provenance. Does not contain attachment bytes.
+          additionalProperties: true
         case_id:
           type: string
           format: uuid

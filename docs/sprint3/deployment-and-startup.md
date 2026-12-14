@@ -26,7 +26,8 @@ All runtime configuration is externalized via environment variables to prevent h
         cp .env.example .env
 
 2. Open `.env` and populate local values (`DATABASE_URL`, `POSTGRES_PASSWORD`, `JWT_SECRET_KEY`, `CORS_ALLOWED_ORIGINS`).
-3. **Security Rule:** `.env` files are excluded via `.gitignore` and validated by the CI secret hygiene check. Never commit `.env` or real API keys.
+3. Optionally set `RISK_MEDIUM_THRESHOLD` (default `30`) and `RISK_CRITICAL_THRESHOLD` (default `70`); both must satisfy `0 < medium < critical <= 100`.
+4. **Security Rule:** `.env` files are excluded via `.gitignore` and validated by the CI secret hygiene check. Never commit `.env` or real API keys.
 
 ---
 
