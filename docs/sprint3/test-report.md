@@ -52,9 +52,9 @@ Coverage is measured on application code only. `backend/setup.cfg` excludes the 
 | Item | Result |
 | --- | --- |
 | Local run | 10 passed, coverage 100% (7 of 7 statements in `app/main.py`), Python 3.12.6 on macOS |
-| CI run | Add the GitHub Actions run link |
-| Tests passed | Add from the CI run (for example 10 / 10) |
-| Coverage | Add from the CI run (`Backend Build, Unit Tests & Coverage` job) |
+| CI run | [GitHub Actions run #16](https://github.com/muhammedalinux/seng321-ai-powered-phishing-triage/pull/60/checks), job "Backend Build, Unit Tests & Coverage (>=50%)" |
+| Tests passed | 10 / 10 (Python 3.11.18 on ubuntu-latest) |
+| Coverage | 100.00% (7 of 7 statements in `app/main.py`) |
 | Coverage threshold | 50% |
 | Reports | `junit.xml`, `coverage.xml`, and `htmlcov` in the `backend-test-and-coverage-reports` artifact |
 
