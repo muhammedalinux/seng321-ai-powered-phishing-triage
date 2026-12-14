@@ -171,3 +171,43 @@ class CaseList(BaseModel):
     page: int
     page_size: int
     total: int
+
+
+class CasePatch(BaseModel):
+    model_config = ConfigDict(json_schema_extra={"minProperties": 1})
+
+    investigation_status: InvestigationStatus = None
+    final_classification: FinalClassification = None
+    assignee_id: UUID = None
+
+    @model_validator(mode="after")
+    def require_update(self):
+        if not self.model_fields_set.intersection({"investigation_status", "final_classification", "assignee_id"}):
+            raise ValueError("At least one case field must be provided.")
+        if any(getattr(self, name) is None for name in self.model_fields_set):
+            raise ValueError("Case update fields cannot be null.")
+        return self
+
+
+class NoteCreate(BaseModel):
+    note_text: str = Field(min_length=1, max_length=10_000)
+
+    @field_validator("note_text")
+    @classmethod
+    def note_not_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("note_text must not be blank")
+        return value.strip()
+
+
+class CaseHistoryRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    case_id: UUID
+    actor_id: UUID | None
+    action_type: str
+    note_text: str | None
+    old_value: str | None
+    new_value: str | None
+    timestamp: datetime

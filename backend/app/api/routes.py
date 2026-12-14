@@ -27,10 +27,13 @@ from app.models.entities import (
 )
 from app.schemas import (
     CaseList,
+    CaseHistoryRead,
+    CasePatch,
     CaseRead,
     CaseSummary,
     LoginRequest,
     LoginResponse,
+    NoteCreate,
     ReportCreate,
     ReportList,
     ReportRead,
@@ -363,3 +366,117 @@ def get_case(
     if case is None:
         raise HTTPException(status_code=404, detail="Case not found.")
     return case
+
+
+@api_router.patch("/cases/{id}", response_model=CaseRead, tags=["Cases"])
+def update_case(
+    id: str,
+    payload: CasePatch,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_roles(Role.ANALYST)),
+):
+    case = db.scalar(
+        select(Case).options(joinedload(Case.report), joinedload(Case.risk_assessment)).where(Case.id == id)
+    )
+    if case is None:
+        raise HTTPException(status_code=404, detail="Case not found.")
+
+    changes = payload.model_fields_set
+    if "investigation_status" in changes:
+        target = payload.investigation_status
+        current = case.investigation_status
+        allowed = (current == InvestigationStatus.NEW and target == InvestigationStatus.UNDER_REVIEW) or (
+            current == InvestigationStatus.UNDER_REVIEW and target == InvestigationStatus.RESOLVED
+        ) or target == current
+        if not allowed:
+            raise HTTPException(status_code=409, detail="Invalid case lifecycle transition.")
+    resulting_status = payload.investigation_status if "investigation_status" in changes else case.investigation_status
+    resulting_classification = (
+        payload.final_classification if "final_classification" in changes else case.final_classification
+    )
+    if resulting_status == InvestigationStatus.RESOLVED and resulting_classification is None:
+        raise HTTPException(status_code=400, detail="Final classification is required to resolve a case.")
+
+    if "assignee_id" in changes and payload.assignee_id is not None:
+        assignee = db.get(User, str(payload.assignee_id))
+        if assignee is None or not assignee.active or assignee.role != Role.ANALYST:
+            raise HTTPException(status_code=400, detail="assignee_id must identify an active analyst.")
+
+    if case.investigation_status == InvestigationStatus.RESOLVED:
+        status_changed = "investigation_status" in changes and payload.investigation_status != case.investigation_status
+        classification_changed = "final_classification" in changes and payload.final_classification != case.final_classification
+        assignee_changed = "assignee_id" in changes and (
+            str(payload.assignee_id) if payload.assignee_id else None
+        ) != case.assignee_id
+        if status_changed or classification_changed or assignee_changed:
+            raise HTTPException(status_code=409, detail="Resolved cases cannot be changed.")
+
+    history = []
+    if "investigation_status" in changes and payload.investigation_status != case.investigation_status:
+        history.append(
+            CaseHistory(
+                case_id=case.id,
+                actor_id=user.id,
+                action_type="StatusChanged",
+                old_value=case.investigation_status.value,
+                new_value=payload.investigation_status.value,
+            )
+        )
+        case.investigation_status = payload.investigation_status
+    if "final_classification" in changes and payload.final_classification != case.final_classification:
+        history.append(
+            CaseHistory(
+                case_id=case.id,
+                actor_id=user.id,
+                action_type="ClassificationSet",
+                old_value=case.final_classification.value if case.final_classification else None,
+                new_value=payload.final_classification.value if payload.final_classification else None,
+            )
+        )
+        case.final_classification = payload.final_classification
+    if "assignee_id" in changes:
+        old_assignee = case.assignee_id
+        new_assignee = str(payload.assignee_id) if payload.assignee_id else None
+        if old_assignee != new_assignee:
+            history.append(
+                CaseHistory(
+                    case_id=case.id,
+                    actor_id=user.id,
+                    action_type="AssigneeChanged",
+                    old_value=old_assignee,
+                    new_value=new_assignee,
+                )
+            )
+            case.assignee_id = new_assignee
+    db.add_all(history)
+    db.commit()
+    db.refresh(case)
+    return case
+
+
+@api_router.post("/cases/{id}/notes", response_model=CaseHistoryRead, status_code=201, tags=["Notes"])
+def add_case_note(
+    id: str,
+    payload: NoteCreate,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_roles(Role.ANALYST)),
+):
+    case = db.get(Case, id)
+    if case is None:
+        raise HTTPException(status_code=404, detail="Case not found.")
+    entry = CaseHistory(case_id=case.id, actor_id=user.id, action_type="NoteAdded", note_text=payload.note_text)
+    db.add(entry)
+    db.commit()
+    db.refresh(entry)
+    return entry
+
+
+@api_router.get("/cases/{id}/history", response_model=list[CaseHistoryRead], tags=["Notes"])
+def list_case_history(
+    id: str,
+    db: Session = Depends(get_db),
+    _: User = Depends(require_roles(Role.ANALYST)),
+):
+    if db.get(Case, id) is None:
+        raise HTTPException(status_code=404, detail="Case not found.")
+    return db.scalars(select(CaseHistory).where(CaseHistory.case_id == id).order_by(CaseHistory.timestamp, CaseHistory.id)).all()

@@ -1,9 +1,9 @@
 import React, { useState } from 'react';
-import { defangUrl, extractUrlsFromText } from '../utils/sanitize';
+import { defangUrl, extractUrlsFromText, formatTimestamp } from '../utils/sanitize';
 
 const MAX_EML_BYTES = 5 * 1024 * 1024; // 5 MB (OpenAPI limit)
 
-export default function ReportEmailScreen({ onSubmitReport, loading, error }) {
+export default function ReportEmailScreen({ onSubmitReport, loading, error, reports = [], reportsLoading = false, onRefreshReports }) {
   const [mode, setMode] = useState('manual');
   const [senderAddress, setSenderAddress] = useState('');
   const [subject, setSubject] = useState('');
@@ -63,6 +63,7 @@ export default function ReportEmailScreen({ onSubmitReport, loading, error }) {
   };
 
   return (
+    <>
     <section className="panel" aria-labelledby="report-heading">
       <div className="panel-header">
         <div>
@@ -113,7 +114,7 @@ export default function ReportEmailScreen({ onSubmitReport, loading, error }) {
               <input
                 id="sender-address"
                 type="email"
-                placeholder="security-alert@suspicious-example.test"
+                placeholder="security-alert@suspicious-example.com"
                 value={senderAddress}
                 onChange={(e) => setSenderAddress(e.target.value)}
                 required
@@ -182,5 +183,47 @@ export default function ReportEmailScreen({ onSubmitReport, loading, error }) {
         </div>
       </form>
     </section>
+    <section className="panel" aria-labelledby="my-reports-heading">
+      <div className="panel-header">
+        <div>
+          <h2 id="my-reports-heading">My Submitted Reports</h2>
+          <p className="muted">Only verified reports submitted from your account are listed here.</p>
+        </div>
+        <button type="button" className="btn btn-secondary" onClick={onRefreshReports} disabled={reportsLoading}>
+          {reportsLoading ? 'Refreshing…' : 'Refresh reports'}
+        </button>
+      </div>
+      {reportsLoading ? (
+        <div className="state-box" role="status"><div className="spinner" aria-hidden="true" /><p>Loading your reports…</p></div>
+      ) : reports.length === 0 ? (
+        <div className="state-box"><p><strong>No verified reports yet.</strong></p><p className="muted">Reports you submit will appear here with their current case status.</p></div>
+      ) : (
+        <div className="table-wrap">
+          <table className="data-table">
+            <thead><tr><th>Report</th><th>Submitted email</th><th>Submitted</th><th>Case</th><th>Status</th></tr></thead>
+            <tbody>{reports.map((report) => (
+              <tr key={report.id}>
+                <td><code>{report.id}</code></td>
+                <td className="subject-cell">
+                  <strong>{report.received_content?.subject}</strong>
+                  <p><code>{report.received_content?.sender_address}</code></p>
+                  <details>
+                    <summary>View safe text content</summary>
+                    <pre className="plain-body">{report.received_content?.body_text || 'No text body extracted.'}</pre>
+                    {(report.received_content?.urls || []).length > 0 && <ul className="url-list">
+                      {report.received_content.urls.map((url) => <li key={url}><code>{defangUrl(url)}</code></li>)}
+                    </ul>}
+                  </details>
+                </td>
+                <td>{formatTimestamp(report.created_at)}</td>
+                <td><code>{report.case_id}</code></td>
+                <td>{report.investigation_status}</td>
+              </tr>
+            ))}</tbody>
+          </table>
+        </div>
+      )}
+    </section>
+    </>
   );
 }

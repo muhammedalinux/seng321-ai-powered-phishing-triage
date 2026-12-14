@@ -139,6 +139,70 @@ def test_report_ownership_and_analyst_access_are_separated(client_and_session, t
     assert invalid_filter.status_code == 400
 
 
+def test_analyst_case_review_notes_and_history_are_persisted(client_and_session, tokens):
+    client, session = client_and_session
+    created = client.post("/api/v1/reports", json=sample_report(), headers=auth(tokens["employee"]))
+    case_id = created.json()["case_id"]
+
+    employee_patch = client.patch(
+        f"/api/v1/cases/{case_id}",
+        json={"investigation_status": "Under Review"},
+        headers=auth(tokens["employee"]),
+    )
+    assert employee_patch.status_code == 403
+    transition = client.patch(
+        f"/api/v1/cases/{case_id}",
+        json={"investigation_status": "Under Review"},
+        headers=auth(tokens["analyst"]),
+    )
+    assert transition.status_code == 200
+    assert transition.json()["investigation_status"] == "Under Review"
+
+    missing_verdict = client.patch(
+        f"/api/v1/cases/{case_id}",
+        json={"investigation_status": "Resolved"},
+        headers=auth(tokens["analyst"]),
+    )
+    assert missing_verdict.status_code == 400
+
+    note = client.post(
+        f"/api/v1/cases/{case_id}/notes",
+        json={"note_text": "Synthetic test note."},
+        headers=auth(tokens["analyst"]),
+    )
+    assert note.status_code == 201
+    assert note.json()["action_type"] == "NoteAdded"
+    blank_note = client.post(
+        f"/api/v1/cases/{case_id}/notes",
+        json={"note_text": " "},
+        headers=auth(tokens["analyst"]),
+    )
+    assert blank_note.status_code == 400
+
+    resolved = client.patch(
+        f"/api/v1/cases/{case_id}",
+        json={"investigation_status": "Resolved", "final_classification": "Inconclusive"},
+        headers=auth(tokens["analyst"]),
+    )
+    assert resolved.status_code == 200
+    assert resolved.json()["final_classification"] == "Inconclusive"
+    immutable = client.patch(
+        f"/api/v1/cases/{case_id}",
+        json={"final_classification": "Phishing"},
+        headers=auth(tokens["analyst"]),
+    )
+    assert immutable.status_code == 409
+    history = client.get(f"/api/v1/cases/{case_id}/history", headers=auth(tokens["analyst"]))
+    assert history.status_code == 200
+    actions = [entry["action_type"] for entry in history.json()]
+    assert actions.count("ReportCreated") == 1
+    assert actions.count("StatusChanged") == 2
+    assert actions.count("NoteAdded") == 1
+    assert actions.count("ClassificationSet") == 1
+    assert client.get(f"/api/v1/cases/{case_id}/history", headers=auth(tokens["employee"])).status_code == 403
+    assert session.get(Case, case_id).final_classification.value == "Inconclusive"
+
+
 def test_missing_malformed_and_expired_tokens_return_401(client_and_session):
     client, _ = client_and_session
     no_token = client.get("/api/v1/reports")

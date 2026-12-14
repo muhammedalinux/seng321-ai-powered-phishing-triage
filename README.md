@@ -13,10 +13,16 @@ Prerequisites: Docker Engine/Desktop with Compose v2.
    docker compose up --build
    ```
 
-   Compose applies Alembic migrations before starting the API.
-3. Check `http://localhost:8000/health` and open `http://localhost:8000/docs`.
+   Compose applies Alembic migrations before starting the API and also starts the frontend.
+3. Check `http://localhost:8000/health`, open `http://localhost:8000/docs`, and use the frontend at `http://localhost:5173`.
+4. In a second terminal, create test users from `backend/` with the interactive CLI:
 
-The frontend placeholder is available at `http://localhost:5173`. This issue implements backend APIs only.
+   ```bash
+   python -m app.cli create-user --email analyst@example.com --role Analyst
+   python -m app.cli create-user --email employee@example.com --role Employee
+   ```
+
+   The CLI prompts for a password and stores only its Argon2 hash. Sign in to the frontend as an Employee to submit a synthetic report and track its case status, then sign out and in as an Analyst to review the resulting case. Analysis runs asynchronously; case details refresh for a bounded period while it is pending and display the API's eventual status and evidence.
 
 ## Run the backend directly
 
@@ -59,4 +65,4 @@ python -m pytest --cov=app --cov-fail-under=50 --cov-report=term-missing
 
 Coverage is measured against application code in `app/`; tests are excluded. CI uses the same test invocation and enforces a 50% minimum.
 
-The issue #48 tests use an isolated in-memory SQLite database for repeatable integration tests. Runtime and Docker configuration use PostgreSQL.
+Automated backend tests use an isolated in-memory SQLite database for repeatable checks. Runtime integration and migrations use PostgreSQL through Docker Compose; SQLite is not a substitute for that verification. Frontend tests and build run from `frontend/` with `npm ci`, `npm test`, and `npm run build`.

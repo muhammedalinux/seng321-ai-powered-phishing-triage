@@ -72,7 +72,7 @@ export default function AnalystReviewScreen({
           <span className="eyebrow">{shortId(caseItem.id)}</span>
           <h2 id="review-heading">Analyst Review & Final Verdict</h2>
           <p className="muted">
-            Subject: <strong>{caseItem.subject}</strong> — Advisory AI Score:{' '}
+            Subject: <strong>{caseItem.report?.received_content?.subject || caseItem.subject}</strong> — Advisory AI Score:{' '}
             <strong>
               {caseItem.risk_assessment?.score ?? '—'}/100 ({caseItem.risk_assessment?.risk_category || 'Unscored'})
             </strong>

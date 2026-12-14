@@ -21,7 +21,7 @@ def create_app() -> FastAPI:
         CORSMiddleware,
         allow_origins=settings.cors_allowed_origins,
         allow_credentials=True,
-        allow_methods=["GET", "POST", "OPTIONS"],
+        allow_methods=["GET", "POST", "PATCH", "OPTIONS"],
         allow_headers=["Authorization", "Content-Type"],
     )
     install_error_handlers(application)
@@ -48,6 +48,9 @@ def create_app() -> FastAPI:
             ("/api/v1/reports/{id}/analysis", "post"): (401, 403, 404, 409),
             ("/api/v1/cases", "get"): (400, 401, 403),
             ("/api/v1/cases/{id}", "get"): (401, 403, 404),
+            ("/api/v1/cases/{id}", "patch"): (400, 401, 403, 404, 409),
+            ("/api/v1/cases/{id}/notes", "post"): (400, 401, 403, 404),
+            ("/api/v1/cases/{id}/history", "get"): (401, 403, 404),
         }
         for (path, method), statuses in error_statuses.items():
             operation = schema["paths"][path][method]

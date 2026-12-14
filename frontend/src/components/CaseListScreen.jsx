@@ -76,9 +76,11 @@ export default function CaseListScreen({
             <h2 id="cases-heading">Triage Queue (Case List)</h2>
             <p className="muted">Prioritized by advisory AI risk score. Select a case to inspect indicators.</p>
           </div>
-          <button type="button" className="btn btn-primary" onClick={onNavigateReport}>
-            + Report Email
-          </button>
+          {onNavigateReport && (
+            <button type="button" className="btn btn-primary" onClick={onNavigateReport}>
+              + Report Email
+            </button>
+          )}
         </div>
 
         <div className="filter-bar">
