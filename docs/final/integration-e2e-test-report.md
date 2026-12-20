@@ -119,7 +119,19 @@ The run's Summary page shows both result tables. The run also keeps these artifa
 | `integration-test-reports` | `junit.xml`, `summary.md`, `coverage.xml` for the `app` package during the integration run |
 | `e2e-test-reports` | `junit.xml`, `summary.md`, `screenshots/`, `docker-compose.log`; Playwright traces are kept only for failed tests |
 
-## 8. Findings
+## 8. Traceability to the Final Acceptance Criteria
+
+The Product Owner's acceptance criteria for the final delivery are listed in #67. Each one is covered by at least one automated test:
+
+| Criterion (#67) | Integration tests | E2E tests | Other evidence |
+| --- | --- | --- | --- |
+| AC-1 Auth & Submission: an employee can submit a report and gets a confirmation, no `500` errors | IT-04, IT-05, IT-06, IT-11 | E2E-01 (step 1), E2E-04 | — |
+| AC-2 Risk Analysis: the risk score and assessment are visible in the analyst view | IT-05, IT-06, IT-09 | E2E-01 (step 2) | — |
+| AC-3 Triage & Persistence: the analyst's decision persists across page reloads | IT-07 | E2E-01 (steps 3 and 4) | — |
+| AC-4 Resilience: empty lists, invalid inputs and failed requests show clear feedback | IT-11 to IT-15 | E2E-02, E2E-03 | Frontend unit tests in `frontend/src/App.test.jsx` cover the empty queue and API error states |
+| AC-5 Release Readiness: integration and E2E checks pass on the candidate build | All 15 | All 4 | Section 7; both suites run in CI on every pull request, so the release commit is checked too |
+
+## 9. Findings
 
 | ID | Finding | Status | Owner |
 | --- | --- | --- | --- |
@@ -129,7 +141,7 @@ The run's Summary page shows both result tables. The run also keeps these artifa
 
 The integration and E2E runs found no new defects in the application.
 
-## 9. Not Covered
+## 10. Not Covered
 
 - **Browsers other than Chromium.** Firefox and WebKit are not run, to keep CI time short.
 - **Performance and usability** scenarios from the test plan.
