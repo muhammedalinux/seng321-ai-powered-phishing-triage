@@ -1,0 +1,71 @@
+# Local SonarQube Community stack for static analysis (issue #70).
+# Kept separate from docker-compose.yml so the product's one-command startup stays light.
+#
+#   1. Start the server:      docker compose -f docker-compose.sonar.yml up -d sonarqube
+#   2. Open http://localhost:9000 (first login admin/admin, then change the password),
+#      create a token: My Account > Security > Generate Token (type: Global Analysis Token).
+#   3. Backend coverage:      docker compose -f docker-compose.sonar.yml run --rm coverage
+#   4. Scan (token from the shell, never from a committed file):
+#        PowerShell: $env:SONAR_TOKEN="<token>"; docker compose -f docker-compose.sonar.yml run --rm scanner
+#        Bash:       SONAR_TOKEN=<token> docker compose -f docker-compose.sonar.yml run --rm scanner
+#   5. Stop:                  docker compose -f docker-compose.sonar.yml down   (add -v to delete SonarQube data)
+
+services:
+  sonarqube:
+    image: sonarqube:community
+    environment:
+      # Docker Desktop/WSL2 does not expose vm.max_map_count tuning by default.
+      SONAR_ES_BOOTSTRAP_CHECKS_DISABLE: "true"
+    ports:
+      - "127.0.0.1:${SONAR_HOST_PORT:-9000}:9000"
+    volumes:
+      - sonarqube_data:/opt/sonarqube/data
+      - sonarqube_extensions:/opt/sonarqube/extensions
+      - sonarqube_logs:/opt/sonarqube/logs
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:9000/api/system/status | grep -q '\"status\":\"UP\"'"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 60s
+
+  # Runs the backend unit tests inside a container with the repository mounted at /usr/src,
+  # so the paths in coverage.xml match the paths the scanner sees.
+  coverage:
+    image: python:3.11-slim
+    profiles: ["scan"]
+    working_dir: /usr/src/backend
+    environment:
+      PYTHONDONTWRITEBYTECODE: "1"
+      PIP_DISABLE_PIP_VERSION_CHECK: "1"
+    volumes:
+      - .:/usr/src
+    command:
+      - sh
+      - -c
+      - >-
+        pip install -q -r requirements-dev.txt &&
+        mkdir -p /usr/src/reports/sonar &&
+        python -m pytest -q -p no:cacheprovider --cov=app
+        --cov-report=xml:/usr/src/reports/sonar/backend-coverage.xml
+        --junitxml=/usr/src/reports/sonar/backend-junit.xml
+
+  scanner:
+    image: sonarsource/sonar-scanner-cli:latest
+    profiles: ["scan"]
+    working_dir: /usr/src
+    environment:
+      SONAR_HOST_URL: http://sonarqube:9000
+      SONAR_TOKEN: ${SONAR_TOKEN:-}
+      # Records the analysed commit/branch in SonarQube when given (see the report).
+      SONAR_SCANNER_OPTS: ${SONAR_SCANNER_OPTS:-}
+    volumes:
+      - .:/usr/src
+    depends_on:
+      sonarqube:
+        condition: service_healthy
+
+volumes:
+  sonarqube_data:
+  sonarqube_extensions:
+  sonarqube_logs:
