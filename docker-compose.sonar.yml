@@ -52,7 +52,8 @@ services:
         --junitxml=/usr/src/reports/sonar/backend-junit.xml
 
   scanner:
-    image: sonarsource/sonar-scanner-cli:latest
+    # Pinned by digest for a reproducible report; override with SONAR_SCANNER_IMAGE if needed.
+    image: ${SONAR_SCANNER_IMAGE:-sonarsource/sonar-scanner-cli@sha256:8bb84373f00346f9a579adb7ccb2999f8cd050ab7167fa9ae08a16069de03c84}
     profiles: ["scan"]
     working_dir: /usr/src
     environment:
