@@ -12,7 +12,8 @@
 
 services:
   sonarqube:
-    image: sonarqube:community
+    # Pinned for a reproducible report; override with SONARQUBE_IMAGE if needed.
+    image: ${SONARQUBE_IMAGE:-sonarqube:26.11.0.134175-community}
     environment:
       # Docker Desktop/WSL2 does not expose vm.max_map_count tuning by default.
       SONAR_ES_BOOTSTRAP_CHECKS_DISABLE: "true"
