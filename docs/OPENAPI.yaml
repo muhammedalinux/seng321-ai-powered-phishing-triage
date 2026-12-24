@@ -12,7 +12,7 @@ info:
     - Account and mailbox administration (System Administrator) is out of the MVP API scope.
   version: 1.1.0
 servers:
-  - url: http://localhost:8080/api/v1
+  - url: http://localhost:8000/api/v1
     description: Local development server
 
 tags:
@@ -46,7 +46,7 @@ paths:
             schema:
               $ref: '#/components/schemas/LoginRequest'
             example:
-              email: analyst@example.test
+              email: analyst@example.com
               password: example-password
       responses:
         '200':
@@ -71,8 +71,10 @@ paths:
       summary: Submit a suspicious email report
       description: |
         Allows an authenticated employee to submit a suspicious email, either as JSON fields or by uploading the original `.eml` file.
-        Automatically generates exactly one linked Case (`investigation_status=New`) and its RiskAssessment (`analysis_status=Pending`).
+        Automatically generates exactly one linked Case (`investigation_status=New`) and its RiskAssessment (`analysis_status=Pending`), then starts deterministic offline analysis asynchronously. Risk analysis never changes Case investigation status or analyst classification.
         An uploaded `.eml` file is parsed as text only; attachments are never opened and links are never followed.
+        Uploaded `.eml` files are limited to 5 MB; larger files return 413 and do not create a Report.
+        JSON requests are limited to 2 MB; extracted bodies, URLs, headers, and attachment metadata have additional field-level limits.
       tags:
         - Reports
       requestBody:
@@ -82,11 +84,11 @@ paths:
             schema:
               $ref: '#/components/schemas/ReportCreate'
             example:
-              sender_address: billing@suspicious-example.test
+              sender_address: billing@suspicious-example.com
               subject: Urgent - verify your account
               body_text: Please confirm your password using the link below.
               urls:
-                - http://suspicious-example.test/verify
+                - http://suspicious-example.com/verify
           multipart/form-data:
             schema:
               type: object
@@ -96,7 +98,7 @@ paths:
                 eml_file:
                   type: string
                   format: binary
-                  description: The original email as a `.eml` (MIME) file. Other file types return 415; files above the agreed size limit return 413.
+                  description: The original email as a `.eml` (MIME) file, limited to 5 MB. Other file types return 415; larger files return 413.
       responses:
         '201':
           description: Report successfully created and Case generated.
@@ -110,11 +112,11 @@ paths:
                 submitter_id: 7a1c9d2e-3b4f-4e5a-8c6d-0f1e2d3c4b5a
                 submitter_attribution_status: Verified
                 received_content:
-                  sender_address: billing@suspicious-example.test
+                  sender_address: billing@suspicious-example.com
                   subject: Urgent - verify your account
                   body_text: Please confirm your password using the link below.
                   urls:
-                    - http://suspicious-example.test/verify
+                    - http://suspicious-example.com/verify
                 case_id: 9c8b7a6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d
                 investigation_status: New
                 created_at: '2026-11-05T19:30:00Z'
@@ -150,7 +152,7 @@ paths:
                     submitter_id: 7a1c9d2e-3b4f-4e5a-8c6d-0f1e2d3c4b5a
                     submitter_attribution_status: Verified
                     received_content:
-                      sender_address: billing@suspicious-example.test
+                      sender_address: billing@suspicious-example.com
                       subject: Urgent - verify your account
                     case_id: 9c8b7a6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d
                     investigation_status: New
@@ -185,11 +187,11 @@ paths:
                 submitter_id: null
                 submitter_attribution_status: Unverified
                 received_content:
-                  sender_address: billing@suspicious-example.test
+                  sender_address: billing@suspicious-example.com
                   subject: Urgent - verify your account
                   body_text: Please confirm your password using the link below.
                   urls:
-                    - http://suspicious-example.test/verify
+                    - http://suspicious-example.com/verify
                 case_id: 9c8b7a6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d
                 investigation_status: New
                 created_at: '2026-11-05T19:30:00Z'
@@ -207,14 +209,14 @@ paths:
       description: |
         Re-runs the advisory risk assessment for a report whose `analysis_status` is `Failed`.
         Analysis normally starts automatically after intake; this endpoint exists only for retry.
-        A retry while the analysis is `Pending` or `Completed` returns 409. The Case lifecycle is never changed by analysis.
+        A retry while the analysis is `Pending` or `Completed` returns 409. The assessment attempt has a 30-second timeout; a timeout produces `analysis_status=Failed` with a failure reason. The Case lifecycle is never changed by analysis.
       tags:
         - Reports
       parameters:
         - $ref: '#/components/parameters/ReportId'
       responses:
         '202':
-          description: Retry accepted; analysis is running asynchronously and `analysis_status` is `Pending` until it becomes `Completed` or `Failed`.
+          description: Retry accepted; analysis is running asynchronously and `analysis_status` is `Pending` until it becomes `Completed` or `Failed`. The assessment attempt times out after 30 seconds.
           content:
             application/json:
               schema:
@@ -320,11 +322,11 @@ paths:
                   submitter_id: 7a1c9d2e-3b4f-4e5a-8c6d-0f1e2d3c4b5a
                   submitter_attribution_status: Verified
                   received_content:
-                    sender_address: billing@suspicious-example.test
+                    sender_address: billing@suspicious-example.com
                     subject: Urgent - verify your account
                     body_text: Please confirm your password using the link below.
                     urls:
-                      - http://suspicious-example.test/verify
+                      - http://suspicious-example.com/verify
                   case_id: 9c8b7a6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d
                   investigation_status: Under Review
                   created_at: '2026-11-05T19:30:00Z'
@@ -359,6 +361,7 @@ paths:
         - `New` to `Under Review` is allowed regardless of `analysis_status` (pending, completed or failed).
         - `Under Review` to `Resolved` is allowed only when a `final_classification` (`Phishing`, `Legitimate` or `Inconclusive`) is sent in the same request or already recorded; otherwise 400. The status change and classification are saved atomically.
         - Any other lifecycle transition returns 409 and changes nothing.
+        - A `Resolved` case is final; status, assignment, and classification cannot be changed afterward.
         - `assignee_id` must belong to a user with the Analyst role; otherwise 400. A case can be reassigned.
         - The risk assessment is never changed by this operation and the advisory score never becomes the final classification automatically.
         Every change is recorded in the case history.
@@ -653,12 +656,47 @@ components:
           description: Subject line of the suspicious email.
         body_text:
           type: string
+          maxLength: 1000000
           description: Extracted text body of the email.
         urls:
           type: array
+          maxItems: 100
           items:
             type: string
           description: List of URLs extracted safely without execution.
+        reply_to_addresses:
+          type: array
+          maxItems: 10
+          items:
+            type: string
+            format: email
+          description: Optional untrusted Reply-To metadata supplied with JSON reports.
+        safe_headers:
+          type: object
+          description: Optional bounded allowlisted header values supplied with JSON reports.
+          additionalProperties:
+            type: string
+        attachment_metadata:
+          type: array
+          maxItems: 50
+          description: Optional metadata only; attachment content is never accepted or executed through these fields.
+          items:
+            type: object
+            required: [filename]
+            properties:
+              filename:
+                type: string
+                maxLength: 255
+              content_type:
+                type: string
+                maxLength: 128
+              disposition:
+                type: string
+                maxLength: 32
+              size_bytes:
+                type: integer
+                minimum: 0
+                maximum: 5242880
 
     Report:
       type: object
@@ -667,6 +705,7 @@ components:
         - source_channel
         - submitter_attribution_status
         - received_content
+        - safe_metadata
         - case_id
         - investigation_status
         - created_at
@@ -688,6 +727,10 @@ components:
           description: Only Verified reports are visible in the employee's history. A forwarded email's `From` header or a directory address match does not make a report Verified.
         received_content:
           $ref: '#/components/schemas/ReceivedContent'
+        safe_metadata:
+          type: object
+          description: Bounded allowlisted email headers, attachment metadata, and extraction provenance. Does not contain attachment bytes.
+          additionalProperties: true
         case_id:
           type: string
           format: uuid

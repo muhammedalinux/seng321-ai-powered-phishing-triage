@@ -1,0 +1,69 @@
+# AI-Assisted Phishing Triage System - one-command local deployment (issue #68).
+#   docker compose up --build      start db + backend (migrations + demo seed) + frontend
+#   docker compose down            stop, keep database data
+#   docker compose down -v         stop and reset the database
+# All values below can be overridden in a root `.env` file (see `.env.example`).
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-phishing_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-phishing_pass}
+      POSTGRES_DB: ${POSTGRES_DB:-phishing_triage}
+    ports:
+      # Published on loopback only, for running the backend or integration tests from the host.
+      - "127.0.0.1:${POSTGRES_HOST_PORT:-5432}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    ports:
+      - "${BACKEND_HOST_PORT:-8000}:8000"
+    environment:
+      # Container-to-container traffic uses the service name `db`, not localhost.
+      DATABASE_URL: postgresql://${POSTGRES_USER:-phishing_user}:${POSTGRES_PASSWORD:-phishing_pass}@db:5432/${POSTGRES_DB:-phishing_triage}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-local-development-only-change-this-secret}
+      JWT_ALGORITHM: ${JWT_ALGORITHM:-HS256}
+      ACCESS_TOKEN_EXPIRE_MINUTES: ${ACCESS_TOKEN_EXPIRE_MINUTES:-60}
+      # Browser origins of the frontend (host side).
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:5173,http://127.0.0.1:5173,http://localhost:3000}
+      APP_ENV: ${APP_ENV:-development}
+      RISK_MEDIUM_THRESHOLD: ${RISK_MEDIUM_THRESHOLD:-30}
+      RISK_CRITICAL_THRESHOLD: ${RISK_CRITICAL_THRESHOLD:-70}
+      # Synthetic demo accounts created idempotently at startup (never in production).
+      SEED_DEMO_USERS: ${SEED_DEMO_USERS:-true}
+      DEMO_EMPLOYEE_EMAIL: ${DEMO_EMPLOYEE_EMAIL:-demo.employee@example.com}
+      DEMO_EMPLOYEE_PASSWORD: ${DEMO_EMPLOYEE_PASSWORD:-DemoEmployee#2026}
+      DEMO_ANALYST_EMAIL: ${DEMO_ANALYST_EMAIL:-demo.analyst@example.com}
+      DEMO_ANALYST_PASSWORD: ${DEMO_ANALYST_PASSWORD:-DemoAnalyst#2026}
+    depends_on:
+      db:
+        condition: service_healthy
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        # Baked into the bundle at build time; the browser reaches the API via the host port.
+        VITE_API_URL: ${VITE_API_URL:-http://localhost:8000}
+    restart: unless-stopped
+    ports:
+      - "${FRONTEND_HOST_PORT:-5173}:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+
+volumes:
+  postgres_data:

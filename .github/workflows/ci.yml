@@ -1,0 +1,312 @@
+name: Sprint 3 MVP CI Pipeline
+
+on:
+  push:
+    branches:
+      - develop
+      - main
+      - 'issue*'
+      - 'feature/**'
+  pull_request:
+    branches:
+      - develop
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  repo-and-spec-checks:
+    name: Repository & OpenAPI Validation
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install YAML & OpenAPI validators
+        run: pip install pyyaml openapi-spec-validator
+
+      - name: Validate YAML files and OpenAPI contract
+        run: |
+          mkdir -p reports
+          python -c "
+          import yaml, glob
+          from openapi_spec_validator import validate
+          for f in glob.glob('**/*.yml', recursive=True) + glob.glob('**/*.yaml', recursive=True):
+              with open(f, 'r', encoding='utf-8') as fp:
+                  data = yaml.safe_load(fp)
+              print(f'Valid YAML: {f}')
+              if f.endswith('OPENAPI.yaml'):
+                  validate(data)
+                  print(f'Valid OpenAPI 3.x Spec: {f}')
+          " | tee reports/spec-validation.txt
+
+      - name: Verify no .env secrets are committed
+        run: |
+          if find . -maxdepth 3 -name ".env" -o -name ".env.local" -o -name ".env.production" | grep -q .; then
+            echo "ERROR: Secret .env file detected in repository!"
+            exit 1
+          fi
+          echo "Secret hygiene check passed." >> reports/spec-validation.txt
+
+      - name: Upload validation report artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: repo-validation-report
+          path: reports/
+          if-no-files-found: warn
+
+  backend-ci:
+    name: Backend Build, Unit Tests & Coverage (>=50%)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check for Python backend files
+        id: check_backend
+        run: |
+          if [ -d "backend" ] || [ -f "requirements.txt" ] || [ -f "pyproject.toml" ]; then
+            echo "exists=true" >> $GITHUB_OUTPUT
+          else
+            echo "exists=false" >> $GITHUB_OUTPUT
+            echo "Backend source not merged yet; skipping test execution until backend PR is added."
+          fi
+
+      - name: Set up Python 3.11
+        if: steps.check_backend.outputs.exists == 'true'
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install backend dependencies and test tools
+        if: steps.check_backend.outputs.exists == 'true'
+        run: |
+          python -m pip install --upgrade pip
+          if [ -f "backend/requirements.txt" ]; then
+            pip install -r backend/requirements.txt
+          elif [ -f "requirements.txt" ]; then
+            pip install -r requirements.txt
+          fi
+          pip install pytest pytest-cov httpx
+
+      - name: Build & syntax check (compileall)
+        if: steps.check_backend.outputs.exists == 'true'
+        run: |
+          if [ -d "backend" ]; then
+            python -m compileall -q backend
+          else
+            python -m compileall -q .
+          fi
+
+      - name: Run unit tests and enforce >=50% coverage
+        if: steps.check_backend.outputs.exists == 'true'
+        run: |
+          mkdir -p reports/backend
+          if [ -d "backend" ]; then
+            cd backend
+            python -m pytest --cov=app --cov-fail-under=50 \
+              --junitxml=../reports/backend/junit.xml \
+              --cov-report=xml:../reports/backend/coverage.xml \
+              --cov-report=html:../reports/backend/htmlcov \
+              --cov-report=term-missing
+          else
+            python -m pytest --cov=app --cov-fail-under=50 \
+              --junitxml=reports/backend/junit.xml \
+              --cov-report=xml:reports/backend/coverage.xml \
+              --cov-report=html:reports/backend/htmlcov \
+              --cov-report=term-missing
+          fi
+
+      - name: Publish backend test and coverage artifacts
+        if: always() && steps.check_backend.outputs.exists == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-test-and-coverage-reports
+          path: reports/backend/
+          if-no-files-found: warn
+
+  frontend-ci:
+    name: Frontend Build & Tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check for Node.js frontend files
+        id: check_frontend
+        run: |
+          if [ -f "frontend/package.json" ]; then
+            echo "exists=true" >> $GITHUB_OUTPUT
+            echo "dir=frontend" >> $GITHUB_OUTPUT
+          elif [ -f "package.json" ]; then
+            echo "exists=true" >> $GITHUB_OUTPUT
+            echo "dir=." >> $GITHUB_OUTPUT
+          else
+            echo "exists=false" >> $GITHUB_OUTPUT
+            echo "Frontend source not merged yet; skipping frontend build until frontend PR is added."
+          fi
+
+      - name: Set up Node.js 20
+        if: steps.check_frontend.outputs.exists == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install dependencies & run build
+        if: steps.check_frontend.outputs.exists == 'true'
+        working-directory: ${{ steps.check_frontend.outputs.dir }}
+        run: |
+          if [ -f "package-lock.json" ]; then
+            npm ci
+          else
+            npm install
+          fi
+          npm run build --if-present
+
+      - name: Run frontend tests (if configured)
+        if: steps.check_frontend.outputs.exists == 'true'
+        working-directory: ${{ steps.check_frontend.outputs.dir }}
+        run: |
+          mkdir -p ../reports/frontend
+          npm test -- --watchAll=false --passWithNoTests 2>/dev/null || npm run test --if-present
+
+      - name: Publish frontend artifacts
+        if: always() && steps.check_frontend.outputs.exists == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-build-and-test-reports
+          path: reports/frontend/
+          if-no-files-found: warn
+
+  integration-tests:
+    name: Backend Integration Tests (PostgreSQL)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: phishing_user
+          POSTGRES_PASSWORD: phishing_pass
+          POSTGRES_DB: phishing_triage_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U phishing_user -d phishing_triage_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://phishing_user:phishing_pass@localhost:5432/phishing_triage_test
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install backend dependencies and test tools
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r backend/requirements-dev.txt
+
+      - name: Run integration tests against PostgreSQL
+        working-directory: backend
+        run: |
+          mkdir -p ../reports/integration
+          python -m pytest tests_integration \
+            --junitxml=../reports/integration/junit.xml \
+            --cov=app --cov-report=xml:../reports/integration/coverage.xml \
+            --cov-report=term-missing
+
+      - name: Write integration test report
+        if: always()
+        run: |
+          python .github/scripts/junit_summary.py reports/integration/junit.xml \
+            "Integration test results (PostgreSQL)" reports/integration/summary.md
+
+      - name: Publish integration test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: integration-test-reports
+          path: reports/integration/
+          if-no-files-found: warn
+
+  e2e-tests:
+    name: End-to-End Tests (Docker Compose + Playwright)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Start the application with one docker compose command
+        run: docker compose up -d --build
+
+      - name: Wait for the backend and frontend to respond
+        run: |
+          for attempt in $(seq 1 60); do
+            if curl -fsS http://localhost:8000/health > /dev/null && curl -fsS http://localhost:5173 > /dev/null; then
+              echo "Application is up after $attempt checks."
+              exit 0
+            fi
+            sleep 3
+          done
+          docker compose ps
+          docker compose logs --no-color
+          exit 1
+
+      - name: Create the E2E test accounts
+        run: bash e2e/seed_users.sh
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install E2E test tools and Chromium
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r e2e/requirements.txt
+          python -m playwright install --with-deps chromium
+
+      - name: Run E2E tests in Chromium
+        working-directory: e2e
+        env:
+          E2E_SCREENSHOT_DIR: ../reports/e2e/screenshots
+        run: |
+          python -m pytest --browser chromium \
+            --junitxml=../reports/e2e/junit.xml \
+            --tracing retain-on-failure --output ../reports/e2e/traces
+
+      - name: Write E2E test report
+        if: always()
+        run: |
+          python .github/scripts/junit_summary.py reports/e2e/junit.xml \
+            "E2E test results (Chromium)" reports/e2e/summary.md
+
+      - name: Save application logs
+        if: always()
+        run: |
+          mkdir -p reports/e2e
+          docker compose logs --no-color > reports/e2e/docker-compose.log
+
+      - name: Publish E2E test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-test-reports
+          path: reports/e2e/
+          if-no-files-found: warn
+
+      - name: Stop the application
+        if: always()
+        run: docker compose down -v
