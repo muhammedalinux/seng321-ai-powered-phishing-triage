@@ -146,6 +146,8 @@ python -m pytest --cov=app --cov-fail-under=50 --cov-report=term-missing
 
 Unit tests use an isolated in-memory SQLite database; runtime and migrations use PostgreSQL through Docker Compose. Frontend tests and build run from `frontend/` with `npm ci`, `npm test` and `npm run build`.
 
+Integration tests live under `backend/tests_integration/` (API + PostgreSQL) and end-to-end browser tests live under `e2e/` (Playwright against the Docker Compose stack). Results and run instructions are documented in [`docs/final/integration-e2e-test-report.md`](docs/final/integration-e2e-test-report.md).
+
 ## CI
 
-[GitHub Actions](.github/workflows/ci.yml) runs on pushes and pull requests to `develop`/`main`: YAML and OpenAPI validation, a committed-secret check, backend tests with a 50% coverage gate, and the frontend build and tests. Test and coverage reports are uploaded as downloadable workflow artifacts.
+[GitHub Actions](.github/workflows/ci.yml) runs five jobs on pushes and pull requests to `develop`/`main`: **Repository & OpenAPI Validation** (including a committed-secret check), **Backend Build, Unit Tests & Coverage (>=50%)**, **Frontend Build & Tests**, **Backend Integration Tests (PostgreSQL)**, and **End-to-End Tests (Docker Compose + Playwright)**. Test and coverage reports are uploaded as downloadable workflow artifacts.
