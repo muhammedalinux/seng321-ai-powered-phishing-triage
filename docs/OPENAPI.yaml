@@ -8,8 +8,11 @@ info:
     - Each accepted Report creates exactly one Case (1:1). Cross-employee case merging is out of MVP scope.
     - `risk_category` (Low / Medium / Critical) is advisory only. The analyst's `final_classification` is stored separately and is required to resolve a Case.
     - `analysis_status` (RiskAssessment) is separate from `investigation_status` (Case). A failed analysis never closes or deletes a Case.
-    - Forwarded-mailbox ingestion is performed by an internal inbox worker and has no public endpoint. Forwarded Reports appear in `GET /reports` for analysts; employees see only their own `Verified` Reports.
-    - Account and mailbox administration (System Administrator) is out of the MVP API scope.
+    - Employees see only their own `Verified` Reports in `GET /reports`; analysts see all Reports.
+    - The `Administrator` role exists, but no endpoint accepts it in the MVP (every protected route returns 403). Accounts are created with `python -m app.cli create-user`.
+    - Risk analysis runs in a bounded, process-local queue (2 workers, 30 queued, 30-second limit). The time is checked after scoring returns; a running job is not interrupted, and the assessment becomes `Failed` if 30 seconds were exceeded. If the queue is full, the assessment is marked `Failed` and can be retried. A restart can leave an analysis `Pending`.
+    - CORS allows only the origins in `CORS_ALLOWED_ORIGINS`, methods GET, POST, PATCH and OPTIONS, and headers `Authorization` and `Content-Type`.
+    - Not implemented in the MVP: metrics summary, mailbox ingestion, administration API.
   version: 1.1.0
 servers:
   - url: http://localhost:8000/api/v1
@@ -24,13 +27,41 @@ tags:
     description: IT/SOC Analyst case management and classification
   - name: Notes
     description: Analyst investigation notes and case history
-  - name: Metrics
-    description: Triage workload summary (Could priority)
+  - name: Health
+    description: Service liveness
 
 security:
   - bearerAuth: []
 
 paths:
+  /health:
+    get:
+      operationId: getHealth
+      summary: Health check
+      description: Liveness probe. Served at the server root, outside `/api/v1`. No authentication.
+      tags:
+        - Health
+      security: []
+      servers:
+        - url: http://localhost:8000
+          description: Local development server (root)
+      responses:
+        '200':
+          description: Service is running.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, service]
+                properties:
+                  status:
+                    type: string
+                  service:
+                    type: string
+              example:
+                status: ok
+                service: phishing-triage-backend
+
   /auth/login:
     post:
       operationId: login
@@ -74,7 +105,8 @@ paths:
         Automatically generates exactly one linked Case (`investigation_status=New`) and its RiskAssessment (`analysis_status=Pending`), then starts deterministic offline analysis asynchronously. Risk analysis never changes Case investigation status or analyst classification.
         An uploaded `.eml` file is parsed as text only; attachments are never opened and links are never followed.
         Uploaded `.eml` files are limited to 5 MB; larger files return 413 and do not create a Report.
-        JSON requests are limited to 2 MB; extracted bodies, URLs, headers, and attachment metadata have additional field-level limits.
+        JSON requests are limited to 2 MB (413 when exceeded); extracted bodies, URLs, headers, and attachment metadata have additional field-level limits.
+        Employee role only; other roles receive 403. A missing `eml_file` returns 400 and a non-`.eml` upload or other content type returns 415.
       tags:
         - Reports
       requestBody:
@@ -124,15 +156,19 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
         '413':
           $ref: '#/components/responses/PayloadTooLarge'
         '415':
           $ref: '#/components/responses/UnsupportedMediaType'
+        '500':
+          $ref: '#/components/responses/InternalError'
 
     get:
       operationId: listReports
       summary: List reports
-      description: Returns a paginated list of reports, newest first. Employees only see their own `Verified` reports (unverified forwarded reports are excluded). Analysts see all reports.
+      description: Returns a paginated list of reports, newest first. Employees only see their own `Verified` reports. Analysts see all reports. Administrators receive 403.
       tags:
         - Reports
       parameters:
@@ -164,6 +200,8 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
 
   /reports/{id}:
     get:
@@ -183,9 +221,9 @@ paths:
                 $ref: '#/components/schemas/Report'
               example:
                 id: 3f2b8c1e-5a4d-4c7e-9b1a-2d6e8f0a1b3c
-                source_channel: Forwarded
-                submitter_id: null
-                submitter_attribution_status: Unverified
+                source_channel: Manual
+                submitter_id: 7a1c9d2e-3b4f-4e5a-8c6d-0f1e2d3c4b5a
+                submitter_attribution_status: Verified
                 received_content:
                   sender_address: billing@suspicious-example.com
                   subject: Urgent - verify your account
@@ -209,14 +247,14 @@ paths:
       description: |
         Re-runs the advisory risk assessment for a report whose `analysis_status` is `Failed`.
         Analysis normally starts automatically after intake; this endpoint exists only for retry.
-        A retry while the analysis is `Pending` or `Completed` returns 409. The assessment attempt has a 30-second timeout; a timeout produces `analysis_status=Failed` with a failure reason. The Case lifecycle is never changed by analysis.
+        A retry while the analysis is `Pending` or `Completed` (or when no assessment exists) returns 409. The assessment attempt has a 30-second timeout; a timeout produces `analysis_status=Failed` with a failure reason. The time is checked after scoring returns; a running job is not interrupted, and the assessment becomes `Failed` if 30 seconds were exceeded. The Case lifecycle is never changed by analysis.
       tags:
         - Reports
       parameters:
         - $ref: '#/components/parameters/ReportId'
       responses:
         '202':
-          description: Retry accepted; analysis is running asynchronously and `analysis_status` is `Pending` until it becomes `Completed` or `Failed`. The assessment attempt times out after 30 seconds.
+          description: Retry accepted; analysis is running asynchronously and `analysis_status` is `Pending` until it becomes `Completed` or `Failed`. The assessment attempt times out after 30 seconds. The time is checked after scoring returns; a running job is not interrupted, and the assessment becomes `Failed` if 30 seconds were exceeded.
           content:
             application/json:
               schema:
@@ -339,7 +377,7 @@ paths:
                   evidence:
                     - Urgency language requesting credentials
                     - Link domain does not match sender domain
-                  model_version: rules-1.0
+                  model_version: ruleset-1.0.0
                   failure_reason: null
                   completed_at: '2026-11-05T19:30:08Z'
                 assignee_id: 5d4c3b2a-1f0e-4d9c-8b7a-6f5e4d3c2b1a
@@ -362,7 +400,8 @@ paths:
         - `Under Review` to `Resolved` is allowed only when a `final_classification` (`Phishing`, `Legitimate` or `Inconclusive`) is sent in the same request or already recorded; otherwise 400. The status change and classification are saved atomically.
         - Any other lifecycle transition returns 409 and changes nothing.
         - A `Resolved` case is final; status, assignment, and classification cannot be changed afterward.
-        - `assignee_id` must belong to a user with the Analyst role; otherwise 400. A case can be reassigned.
+        - `assignee_id` must belong to an active user with the Analyst role; otherwise 400. A case can be reassigned.
+        - Fields must not be `null`, and at least one field is required (400). Sending the same value again on a `Resolved` case returns 200 and changes nothing.
         - The risk assessment is never changed by this operation and the advisory score never becomes the final classification automatically.
         Every change is recorded in the case history.
       tags:
@@ -396,7 +435,7 @@ paths:
                   score: 92
                   evidence:
                     - Urgency language requesting credentials
-                  model_version: rules-1.0
+                  model_version: ruleset-1.0.0
                   failure_reason: null
                   completed_at: '2026-11-05T19:30:08Z'
                 assignee_id: 5d4c3b2a-1f0e-4d9c-8b7a-6f5e4d3c2b1a
@@ -497,36 +536,6 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
 
-  /metrics/summary:
-    get:
-      operationId: getMetricsSummary
-      summary: Get triage workload summary (Could priority)
-      description: Returns case counts by investigation status and by advisory risk category. Figures match the case list. Analyst only. This operation has Could priority and may be deferred.
-      tags:
-        - Metrics
-      responses:
-        '200':
-          description: Workload summary.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/MetricsSummary'
-              example:
-                total_cases: 12
-                by_investigation_status:
-                  New: 5
-                  Under Review: 4
-                  Resolved: 3
-                by_risk_category:
-                  Low: 3
-                  Medium: 4
-                  Critical: 3
-                  Unscored: 2
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-
 components:
   securitySchemes:
     bearerAuth:
@@ -602,6 +611,8 @@ components:
         password:
           type: string
           format: password
+          minLength: 1
+          maxLength: 256
 
     LoginResponse:
       type: object
@@ -635,6 +646,7 @@ components:
           type: string
         body_text:
           type: string
+          nullable: true
         urls:
           type: array
           items:
@@ -653,7 +665,8 @@ components:
         subject:
           type: string
           minLength: 1
-          description: Subject line of the suspicious email.
+          maxLength: 998
+          description: Subject line of the suspicious email. Blank values are rejected and the value is trimmed.
         body_text:
           type: string
           maxLength: 1000000
@@ -663,7 +676,8 @@ components:
           maxItems: 100
           items:
             type: string
-          description: List of URLs extracted safely without execution.
+            maxLength: 2048
+          description: Additional URLs supplied by the client. The server also extracts URLs from `body_text` and merges both lists (at most 100) without opening any link.
         reply_to_addresses:
           type: array
           maxItems: 10
@@ -673,9 +687,10 @@ components:
           description: Optional untrusted Reply-To metadata supplied with JSON reports.
         safe_headers:
           type: object
-          description: Optional bounded allowlisted header values supplied with JSON reports.
+          description: Optional header values supplied with JSON reports. Allowed names are `date`, `message-id`, `return-path`, `authentication-results` and `received-spf`; any other name or a value over 512 characters returns 400.
           additionalProperties:
             type: string
+            maxLength: 512
         attachment_metadata:
           type: array
           maxItems: 50
@@ -716,7 +731,7 @@ components:
         source_channel:
           type: string
           enum: [Manual, Forwarded]
-          description: Identifies how the report entered the system.
+          description: Identifies how the report entered the system. The MVP always produces `Manual`; `Forwarded` is reserved, not produced by the MVP.
         submitter_id:
           type: string
           format: uuid
@@ -724,7 +739,7 @@ components:
         submitter_attribution_status:
           type: string
           enum: [Verified, Unverified]
-          description: Only Verified reports are visible in the employee's history. A forwarded email's `From` header or a directory address match does not make a report Verified.
+          description: Only Verified reports are visible in the employee's history. The MVP always produces `Verified`; `Unverified` is reserved, not produced by the MVP.
         received_content:
           $ref: '#/components/schemas/ReceivedContent'
         safe_metadata:
@@ -920,6 +935,8 @@ components:
         note_text:
           type: string
           minLength: 1
+          maxLength: 10000
+          description: Blank text is rejected and the value is trimmed.
 
     CaseHistory:
       type: object
@@ -939,13 +956,11 @@ components:
           type: string
           format: uuid
           nullable: true
-          description: Null for system-generated events such as analysis results.
+          description: User who performed the action. Always set in the MVP.
         action_type:
           type: string
           enum:
             - ReportCreated
-            - AnalysisCompleted
-            - AnalysisFailed
             - StatusChanged
             - ClassificationSet
             - AssigneeChanged
@@ -964,36 +979,6 @@ components:
         timestamp:
           type: string
           format: date-time
-
-    MetricsSummary:
-      type: object
-      required:
-        - total_cases
-        - by_investigation_status
-        - by_risk_category
-      properties:
-        total_cases:
-          type: integer
-        by_investigation_status:
-          type: object
-          properties:
-            New:
-              type: integer
-            Under Review:
-              type: integer
-            Resolved:
-              type: integer
-        by_risk_category:
-          type: object
-          properties:
-            Low:
-              type: integer
-            Medium:
-              type: integer
-            Critical:
-              type: integer
-            Unscored:
-              type: integer
 
     Error:
       type: object
@@ -1015,7 +1000,7 @@ components:
             $ref: '#/components/schemas/Error'
           example:
             code: 400
-            message: 'Invalid or missing fields: subject'
+            message: 'subject: Field required'
     Unauthorized:
       description: Unauthorized. Missing, invalid or expired authentication token, or invalid credentials.
       content:
@@ -1033,7 +1018,7 @@ components:
             $ref: '#/components/schemas/Error'
           example:
             code: 403
-            message: Analyst role required.
+            message: User does not have permission to access this resource.
     NotFound:
       description: Resource not found.
       content:
@@ -1051,16 +1036,16 @@ components:
             $ref: '#/components/schemas/Error'
           example:
             code: 409
-            message: Case cannot move from New to Resolved.
+            message: Invalid case lifecycle transition.
     PayloadTooLarge:
-      description: Payload Too Large. The uploaded file exceeds the agreed size limit; no report is created.
+      description: Payload Too Large. An `.eml` upload over 5 MB or a JSON body over 2 MB; no report is created.
       content:
         application/json:
           schema:
             $ref: '#/components/schemas/Error'
           example:
             code: 413
-            message: Uploaded file exceeds the size limit.
+            message: Uploaded file exceeds the 5 MB size limit.
     UnsupportedMediaType:
       description: Unsupported Media Type. Only `.eml` uploads are accepted; no report is created.
       content:
@@ -1070,3 +1055,12 @@ components:
           example:
             code: 415
             message: Only .eml files are supported.
+    InternalError:
+      description: Internal Server Error. The report could not be saved; nothing is created.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            code: 500
+            message: Report could not be saved.
