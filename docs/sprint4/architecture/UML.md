@@ -8,7 +8,7 @@
 | Course | SENG 321 – Software Engineering Project |
 | Document | UML Diagrams |
 | Version | 1.1 final |
-| Status | Final (matches develop @ 8524a82) |
+| Status | Final (matches main @ 74616dc) |
 | Related issues | GitHub Issue #24, GitHub Issue #71 |
 
 This document describes the implemented structure and behavior of the system. The diagrams are Mermaid sources, so they stay editable and version-controlled.
@@ -30,7 +30,7 @@ flowchart LR
     employee["Employee"]
     analyst["Analyst"]
     sys["System<br/>(Analysis Runner)"]
-    cli["Account creation<br/>CLI only: python -m app.cli create-user<br/>(not a system use case)"]
+    cli["Account creation<br/>Demo seed at startup (python -m app.seed)<br/>or CLI: python -m app.cli create-user<br/>(not a system use case)"]
 
     subgraph system["AI-Assisted Phishing Triage System"]
         UC1((Sign in))
@@ -77,7 +77,7 @@ flowchart LR
 | Parse email content | System | `.eml` is parsed as text; for JSON reports, URLs are extracted from the body. Nothing is executed or opened. |
 | Assess risk | System | Offline rules give a score (0–100) and a category. The result is advisory only. |
 
-Accounts for all roles, including `Administrator`, are created with the command line. There is no admin API or UI.
+The Docker deployment seeds one demo Employee and one demo Analyst account at startup (`python -m app.seed`). Other accounts, including `Administrator`, are created with the command line. There is no admin API or UI.
 
 ## 4. Sequence Diagram – Report Processing
 
