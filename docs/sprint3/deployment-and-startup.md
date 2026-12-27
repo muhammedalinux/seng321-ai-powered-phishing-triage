@@ -35,7 +35,7 @@ All runtime configuration is externalized via environment variables to prevent h
 
 ### 3.1 Docker Compose (recommended)
 
-From the repository root, run `docker compose up --build`. Compose waits for PostgreSQL, applies Alembic migrations, and starts the API and frontend placeholder. The API health endpoint is `http://localhost:8000/health` and its interactive documentation is `http://localhost:8000/docs`.
+From the repository root, run `docker compose up --build`. Compose waits for PostgreSQL, applies Alembic migrations, and starts the API and the React/Vite frontend (dev server on port 5173). The API health endpoint is `http://localhost:8000/health` and its interactive documentation is `http://localhost:8000/docs`.
 
 ### 3.2 Backend API (`backend/`)
 
@@ -54,8 +54,6 @@ From the repository root, run `docker compose up --build`. Compose waits for Pos
         alembic upgrade head
         uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
 
-   *(Note: If the entrypoint is located at `backend/main.py`, run `uvicorn main:app --host 0.0.0.0 --port 8000 --reload` instead.)*
-
 4. Verify interactive API documentation at `http://localhost:8000/docs`.
 
 ### 3.3 Frontend Web Application (`frontend/`)
@@ -72,7 +70,7 @@ From the repository root, run `docker compose up --build`. Compose waits for Pos
 
         npm run dev
 
-4. Access the web interface at `http://localhost:5173` (or `http://localhost:3000`).
+4. Access the web interface at `http://localhost:5173`.
 
 ---
 
@@ -90,8 +88,10 @@ Before tagging any MVP release, verify that the **Sprint 3 MVP CI Pipeline** (`.
 
 Execute the following smoke tests on the candidate release commit prior to publishing `v0.1.0-mvp`:
 
+> **Test users:** Create accounts first with `python -m app.cli create-user --email <address> --role <Employee|Analyst>`. Use an email with a valid domain such as `example.com`; addresses ending in `.test` are rejected by the API.
+
 - [ ] **Health Check:** `GET /health` (or `/docs`) returns HTTP `200 OK`.
 - [ ] **Authentication:** Test user/analyst login issues a valid JWT token.
 - [ ] **Phishing Report Submission:** Submitting a sample email payload or `.eml` file creates a report and linked case (`investigation_status=New`).
-- [ ] **AI Risk Assessment:** Risk analysis completes (or transitions gracefully on timeout/API failure) and returns a risk score/verdict.
+- [ ] **AI Risk Assessment:** Risk analysis completes (or becomes `Failed` on an error, the 30-second limit, or a full analysis queue) and returns a risk score/verdict.
 - [ ] **Frontend End-to-End Flow:** Web UI loads without console errors, displays submitted cases, and allows analyst review actions.
